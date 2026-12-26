@@ -1,4 +1,4 @@
-"""Tests that keep the repository consistent: metadata, versions and sizes."""
+"""Tests that keep the repository consistent: metadata, versions, links, sizes and our own advice."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ import ast
 import json
 import re
 import runpy
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,6 +18,10 @@ SKILL = ROOT / "skills" / "odslopuj"
 sys.path.insert(0, str(SKILL / "scripts"))
 
 import odslopuj  # noqa: E402
+
+# Generated or downloaded files, and the samples that are sloppy on purpose.
+SKIPPED = {".git", ".venv", "corpora", "results", "cases"}
+DOCUMENTS = sorted(path for path in ROOT.rglob("*.md") if not SKIPPED & set(path.relative_to(ROOT).parts))
 
 
 def read(path: Path) -> str:
@@ -101,6 +108,59 @@ class Package(unittest.TestCase):
         plugin = json.loads(read(ROOT / ".claude-plugin" / "plugin.json"))
         marketplace = json.loads(read(ROOT / ".claude-plugin" / "marketplace.json"))
         self.assertEqual([entry["name"] for entry in marketplace["plugins"]], [plugin["name"]])
+
+
+class Documentation(unittest.TestCase):
+    def test_relative_links_work(self) -> None:
+        for path in DOCUMENTS:
+            for link in odslopuj.Document(read(path)).links:
+                if re.match(r"[a-z]+:|#", link.text):
+                    continue
+                with self.subTest(f"{path.relative_to(ROOT)}:{link.line}", link=link.text):
+                    self.assertTrue((path.parent / link.text.split("#")[0]).exists())
+
+    def test_both_readmes_have_the_same_structure(self) -> None:
+        def shape(document: odslopuj.Document) -> dict[str, object]:
+            return {
+                "heading levels": [len(match["marks"]) for match in odslopuj.HEADING.finditer(document.prose)],
+                "code blocks": len(document.code_blocks),
+                "table rows": len(re.findall(r"^\|", document.prose, re.MULTILINE)),
+                "links": {link.text for link in document.links} - {"README.md", "README.pl.md"},
+            }
+
+        english, polish = (odslopuj.Document(read(ROOT / name)) for name in ("README.md", "README.pl.md"))
+        self.assertEqual(shape(english), shape(polish))
+
+    def test_sample_output_in_the_readmes_is_real(self) -> None:
+        name = "docs/adr/0009-thumbnail-retries.md"
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copytree(ROOT / "evals" / "cases" / "en-adr-armor" / "workspace", folder, dirs_exist_ok=True)
+            document = Path(folder, name)
+            original = read(document)
+            edited = re.sub(r"answers 503\s+or the connection times out", "fails", original)
+            edited = edited.replace("## Evidence\n\n", "")
+            check = self.run_script(folder, "check", name)
+            document.write_text(edited, encoding="utf-8")
+            compare = self.run_script(folder, "compare", "-", name, text=original)
+        for readme in ("README.md", "README.pl.md"):
+            blocks = [block.text for block in odslopuj.Document(read(ROOT / readme)).code_blocks]
+            for output in (check, compare):
+                self.assertIn(f"```text\n{output}```", blocks)
+
+    def run_script(self, folder: str, *args: str, text: str = "") -> str:
+        command = [sys.executable, str(SKILL / "scripts" / "odslopuj.py"), *args]
+        return subprocess.run(
+            command, cwd=folder, input=text, capture_output=True, encoding="utf-8", check=False
+        ).stdout
+
+    def test_we_follow_our_own_advice(self) -> None:
+        # Instructions for agents are step-by-step lists, so the share of list items says nothing there.
+        # Quotations show slop on purpose.
+        for path in DOCUMENTS:
+            document = odslopuj.Document(re.sub(r"^>.*$", "", read(path), flags=re.MULTILINE))
+            found = odslopuj.find_signals(document, odslopuj.detect_language(document.prose))
+            with self.subTest(str(path.relative_to(ROOT))):
+                self.assertEqual([signal for signal in found if signal.name != "lists"], [])
 
 
 class Evals(unittest.TestCase):
