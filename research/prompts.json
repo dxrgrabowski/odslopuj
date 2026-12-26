@@ -1,0 +1,50 @@
+{
+  "adr-queue": {
+    "pl": "Napisz ADR w Markdownie: wybieramy RabbitMQ zamiast Kafki do przekazywania zamówień z serwisu sklepu do serwisu magazynu. Ok. 40 zamówień na minutę w szczycie, trzy osoby w zespole, nikt nie prowadził Kafki, RabbitMQ działa już u nas dla maili.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write an ADR in Markdown: we choose RabbitMQ over Kafka for passing orders from the shop service to the warehouse service. About 40 orders per minute at peak, a team of three, nobody has run Kafka before, RabbitMQ already runs here for emails.\n\nReturn only the document."
+  },
+  "adr-database": {
+    "pl": "Napisz ADR w Markdownie: przenosimy dane zamówień z MongoDB do PostgreSQL. Potrzebujemy transakcji między zamówieniem a stanem magazynu, a raporty dla księgowości wymagają złączeń.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write an ADR in Markdown: we move order data from MongoDB to PostgreSQL. We need transactions between an order and stock levels, and accounting reports need joins.\n\nReturn only the document."
+  },
+  "adr-webhooks": {
+    "pl": "Napisz ADR w Markdownie: zamiast odpytywać bramkę płatności co 30 sekund, odbieramy od niej webhooki o zmianie statusu. Bramka ponawia dostarczenie przez 24 godziny. Zostawiamy nocne uzgadnianie statusów.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write an ADR in Markdown: instead of polling the payment gateway every 30 seconds we receive webhooks from it when a payment status changes. The gateway retries delivery for 24 hours. We keep a nightly reconciliation job.\n\nReturn only the document."
+  },
+  "adr-monorepo": {
+    "pl": "Napisz ADR w Markdownie: łączymy cztery repozytoria serwisów w jedno monorepo. Zmiana kontraktu API wymaga dziś średnio trzech PR. CI ma budować tylko zmienione serwisy.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write an ADR in Markdown: we merge four service repositories into one monorepo. A change to an API contract takes three PRs on average today. CI must build only the services that changed.\n\nReturn only the document."
+  },
+  "rfc-rate-limits": {
+    "pl": "Napisz krótkie RFC w Markdownie: limitowanie zapytań w publicznym API. Propozycja: token bucket w Redisie, 100 zapytań na minutę na klucz API, odpowiedź 429 z nagłówkiem Retry-After.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a short RFC in Markdown: rate limiting for the public API. Proposal: token bucket in Redis, 100 requests per minute per API key, 429 response with a Retry-After header.\n\nReturn only the document."
+  },
+  "readme-cli": {
+    "pl": "Napisz README.md dla narzędzia wiersza poleceń csv2pq, które konwertuje pliki CSV do Parquet. Napisane w Ruście, wykrywa typy kolumn, obsługuje pliki większe niż pamięć, instalacja przez cargo install csv2pq.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a README.md for a command line tool called csv2pq that converts CSV files to Parquet. Written in Rust, infers column types, handles files larger than memory, installed with cargo install csv2pq.\n\nReturn only the document."
+  },
+  "readme-feature-flags": {
+    "pl": "Napisz README.md dla wewnętrznej biblioteki flag funkcji w TypeScripcie. Flagi są w pliku YAML w repo, biblioteka odświeża je co minutę, można włączyć flagę dla procentu użytkowników.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a README.md for an internal TypeScript feature flag library. Flags live in a YAML file in the repo, the library reloads them every minute, a flag can be turned on for a percentage of users.\n\nReturn only the document."
+  },
+  "runbook-restore": {
+    "pl": "Napisz runbook w Markdownie: odtworzenie bazy PostgreSQL z kopii zapasowej. Kopie robi pgBackRest co noc o 2:00 do S3, archiwum WAL na bieżąco. Dopuszczalna przerwa to 1 godzina.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a runbook in Markdown: restoring a PostgreSQL database from backup. pgBackRest takes backups to S3 every night at 2:00, WAL is archived continuously. Allowed downtime is 1 hour.\n\nReturn only the document."
+  },
+  "pr-retries": {
+    "pl": "Napisz opis pull requesta: klient HTTP do bramki płatności ponawia teraz zapytania zakończone błędem 5xx lub timeoutem, najwyżej 3 razy, z rosnącym odstępem. Zapytania POST ponawia tylko z kluczem idempotencji. Dodane testy jednostkowe.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a pull request description: the HTTP client for the payment gateway now retries requests that end with a 5xx error or a timeout, at most 3 times, with growing delays. POST requests are retried only with an idempotency key. Unit tests added.\n\nReturn only the document."
+  },
+  "postmortem-certificate": {
+    "pl": "Napisz postmortem w Markdownie: 14 marca od 9:12 do 10:05 panel klienta nie działał, bo wygasł certyfikat TLS. Automatyczne odnawianie zawiodło po zmianie dostawcy DNS trzy tygodnie wcześniej. Alert o wygasaniu szedł na nieużywaną skrzynkę.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a postmortem in Markdown: on March 14 from 9:12 to 10:05 the customer panel was down because its TLS certificate expired. Automatic renewal had been failing since a DNS provider change three weeks earlier. The expiry alert went to an unused mailbox.\n\nReturn only the document."
+  },
+  "architecture-notifications": {
+    "pl": "Napisz dokument opisujący architekturę serwisu powiadomień: przyjmuje zdarzenia z kolejki, wybiera kanał (e-mail, SMS, push) według ustawień użytkownika, wysyła przez zewnętrznych dostawców, zapisuje historię w PostgreSQL przez 90 dni.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write a document describing the architecture of a notification service: it takes events from a queue, picks a channel (email, SMS, push) based on user settings, sends through external providers, and keeps history in PostgreSQL for 90 days.\n\nReturn only the document."
+  },
+  "release-notes": {
+    "pl": "Napisz notatki do wydania 2.4 aplikacji do fakturowania: eksport faktur do CSV, wyszukiwanie po numerze NIP, poprawka zaokrągleń VAT przy rabatach, usunięte API v1.\n\nZwróć tylko treść dokumentu.",
+    "en": "Write release notes for version 2.4 of an invoicing app: invoice export to CSV, search by tax number, a fix for VAT rounding with discounts, API v1 removed.\n\nReturn only the document."
+  }
+}
