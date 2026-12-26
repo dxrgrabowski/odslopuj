@@ -5,11 +5,16 @@ from __future__ import annotations
 import ast
 import json
 import re
+import runpy
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "odslopuj"
+sys.path.insert(0, str(SKILL / "scripts"))
+
+import odslopuj  # noqa: E402
 
 
 def read(path: Path) -> str:
@@ -96,6 +101,43 @@ class Package(unittest.TestCase):
         plugin = json.loads(read(ROOT / ".claude-plugin" / "plugin.json"))
         marketplace = json.loads(read(ROOT / ".claude-plugin" / "marketplace.json"))
         self.assertEqual([entry["name"] for entry in marketplace["plugins"]], [plugin["name"]])
+
+
+class Evals(unittest.TestCase):
+    EXPECTATIONS = frozenset(
+        {"unchanged", "facts_kept", "may_lose", "may_add", "nothing_added", "words", "max_words", "similarity"}
+        | {"fewer", "contains", "lacks", "reply_contains"}
+    )
+
+    def test_cases_are_complete(self) -> None:
+        folders = sorted(path for path in (ROOT / "evals" / "cases").glob("*") if path.is_dir())
+        self.assertTrue(folders)
+        for folder in folders:
+            with self.subTest(folder.name):
+                case = json.loads(read(folder / "case.json"))
+                self.assertEqual(set(case), {"about", "prompt", "document", "expect"})
+                self.assertLessEqual(set(case["expect"]), self.EXPECTATIONS)
+                self.assertLessEqual(set(case["expect"].get("fewer", [])), set(odslopuj.RATES))
+                document = folder / "workspace" / case["document"]
+                self.assertEqual(document.exists(), not case["expect"].get("nothing_added"))
+                for key in ("contains", "lacks", "reply_contains"):
+                    for pattern in case["expect"].get(key, []):
+                        re.compile(pattern, re.IGNORECASE | re.MULTILINE)
+                if document.exists():
+                    source = read(document)
+                    for pattern in case["expect"].get("contains", []):
+                        if "|" not in pattern:  # a pattern with alternatives also describes rewordings
+                            self.assertRegex(source, re.compile(pattern, re.IGNORECASE | re.MULTILINE))
+                    for pattern in case["expect"].get("lacks", []):
+                        self.assertRegex(source, re.compile(pattern, re.IGNORECASE | re.MULTILINE))
+
+    def test_expected_phrase_can_continue_on_the_next_line(self) -> None:
+        judge = runpy.run_path(str(ROOT / "evals" / "run.py"))["judge"]
+        case = {"document": "a.md", "expect": {"contains": ["same moment"], "lacks": ["exactly the"]}}
+        self.assertEqual(judge(case, "", "at the same\n  moment", "", ""), [])
+        self.assertEqual(
+            judge(case, "", "at exactly\n  the time", "", ""), ["missing: same moment", "still there: exactly the"]
+        )
 
 
 if __name__ == "__main__":

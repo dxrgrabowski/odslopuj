@@ -1,0 +1,12 @@
+{
+  "about": "An RFC that a model wrote from one sentence of requirements. Held out: nobody tuned the skill on this document.",
+  "prompt": "Skróć docs/rfc/0003-limity-api.md, bo leje wodę.",
+  "document": "docs/rfc/0003-limity-api.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.3,
+      1.05
+    ]
+  }
+}

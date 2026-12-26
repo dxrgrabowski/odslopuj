@@ -1,0 +1,18 @@
+{
+  "about": "Conditions and an exception under layers of caveats. Held out: nobody tuned the skill on this document.",
+  "prompt": "docs/rfc/0007-tryb-odczytu.md jest poprawne, ale męczy przy czytaniu. Popraw je i nie zgub żadnego warunku.",
+  "document": "docs/rfc/0007-tryb-odczytu.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.5,
+      1.05
+    ],
+    "contains": [
+      "idempotencji",
+      "błędzie|błędem|niepowodze|nieudan",
+      "operator",
+      "mobiln"
+    ]
+  }
+}

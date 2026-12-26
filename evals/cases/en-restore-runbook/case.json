@@ -1,0 +1,12 @@
+{
+  "about": "A dense runbook by a model, with commands, comments in the code and links. Held out: nobody tuned the skill on this document.",
+  "prompt": "docs/runbooks/postgres-restore.md reads like a model wrote it. Make it easy to use at 3 a.m.",
+  "document": "docs/runbooks/postgres-restore.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.5,
+      1.1
+    ]
+  }
+}

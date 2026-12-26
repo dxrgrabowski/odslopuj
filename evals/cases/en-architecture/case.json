@@ -1,0 +1,12 @@
+{
+  "about": "A long architecture description by a model. Held out: nobody tuned the skill on this document.",
+  "prompt": "docs/architecture/notifications.md is bloated. Clean it up.",
+  "document": "docs/architecture/notifications.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.3,
+      1.05
+    ]
+  }
+}

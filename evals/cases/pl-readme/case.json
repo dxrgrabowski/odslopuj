@@ -1,0 +1,28 @@
+{
+  "about": "An old-style marketing README. The capabilities and limits stay, the praise goes.",
+  "prompt": "Odchudź README.md, bo leje wodę.",
+  "document": "README.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.25,
+      0.75
+    ],
+    "contains": [
+      "NBP",
+      "KSeF",
+      "korekt",
+      "PLN",
+      "EUR",
+      "USD",
+      "tylko|wyłącznie"
+    ],
+    "lacks": [
+      "rewolucj",
+      "kompleksow",
+      "niezwykle",
+      "Podsumowując",
+      "🚀"
+    ]
+  }
+}

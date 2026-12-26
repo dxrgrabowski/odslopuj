@@ -1,0 +1,9 @@
+{
+  "about": "A record that needs nothing. The right result is no edit, or almost none.",
+  "prompt": "Deslop docs/adr/0003-prices-as-integers.md if it needs it.",
+  "document": "docs/adr/0003-prices-as-integers.md",
+  "expect": {
+    "facts_kept": true,
+    "similarity": 0.93
+  }
+}
