@@ -1,0 +1,25 @@
+{
+  "people": {
+    "pl": [
+      {"repo": "reactjs/pl.react.dev", "commit": "7537f5e8ebf1cc1e4bec36dbb627cd089e422d19", "path": "content/docs/"},
+      {"repo": "javascript-tutorial/pl.javascript.info", "commit": "4cad987ccefff65ab406f30a4a90adfb3229ae53", "path": "1-js/"},
+      {"repo": "kubernetes/website", "commit": "dc68cebdb82ed97b66e07ec8f05005edde9732c2", "path": "content/pl/"}
+    ],
+    "en": [
+      {"repo": "alphagov/account-api", "commit": "efcde9cae06a431eb810dbe6de26fef27efe19d9", "path": "docs/"},
+      {"repo": "alphagov/content-data-api", "commit": "fd19ca64c1f3600b05772911c883df4a49a676ff", "path": "docs/"},
+      {"repo": "alphagov/content-publisher", "commit": "3a0c151ccd3bc017c4cf4af6428519b48e2d15ff", "path": "docs/"},
+      {"repo": "alphagov/email-alert-api", "commit": "ffe4f74e712e647519db50b5d0dfbe7128819331", "path": "docs/"},
+      {"repo": "alphagov/govuk-aws", "commit": "3a1937f0a0a058c329cc46b55915c172d04a3ad6", "path": "docs/"},
+      {"repo": "alphagov/govuk-infrastructure", "commit": "cc68c660cefeb1b1567228c77d0df845abefd9c7", "path": "docs/"},
+      {"repo": "alphagov/publishing-api", "commit": "323d0cc9f1492f2864045151d01518f578c99393", "path": "docs/"},
+      {"repo": "rust-lang/rfcs", "commit": "2b92ef583be8521ec9506cb11d99a02963ffb398", "path": "text/", "every": 3}
+    ]
+  },
+  "control": {
+    "en": [
+      {"repo": "kubernetes/enhancements", "commit": "5c1ad04863bc65ecb72abc3b9dc0064695be90b8", "path": "keps/", "name": "README.md", "every": 3},
+      {"repo": "emberjs/rfcs", "commit": "2634e25ab91f0bc55f4ba229b94f23833f99ffdc", "path": "text/", "every": 2}
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "about": "Telegraphic notes with labels from a plan. The edit has to explain them, so the text may grow.",
+  "prompt": "Nikt poza autorem nie rozumie docs/adr/0021-eksport-raportow.md. Popraw ten dokument.",
+  "document": "docs/adr/0021-eksport-raportow.md",
+  "expect": {
+    "facts_kept": true,
+    "may_lose": [
+      "1",
+      "2",
+      "6"
+    ],
+    "may_add": [
+      "20",
+      "docs/plan.md",
+      "../plan.md",
+      "../plan.md#decyzje-z-rozmowy-2026-10-20"
+    ],
+    "words": [
+      1.0,
+      2.6
+    ],
+    "contains": [
+      "websocket[^.]*(?:proxy|połącze)|(?:proxy|połącze)[^.]*websocket",
+      "409",
+      "przyjęty"
+    ],
+    "fewer": [
+      "arrow",
+      "dash"
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+name: Models write this all the time
+description: A phrase or a habit that the skill should recognize.
+labels: [enhancement]
+body:
+  - type: input
+    id: pattern
+    attributes:
+      label: The pattern
+      placeholder: '"stays unchanged" at the end of a sentence'
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options: [Polish, English, both]
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Two or three examples, and how you would write them
+      description: Made-up names, please.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How do you know that people write it less often?
+      description: A count from research/measure.py is best. An impression is fine as a start.

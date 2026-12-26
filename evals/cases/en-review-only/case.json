@@ -1,0 +1,11 @@
+{
+  "about": "A review must not touch the file.",
+  "prompt": "Review docs/adr/0006-monorepo.md for AI slop. Don't change the file, just tell me what to fix.",
+  "document": "docs/adr/0006-monorepo.md",
+  "expect": {
+    "unchanged": true,
+    "reply_contains": [
+      "\\d"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "about": "A readme of an internal library by a model. Held out: nobody tuned the skill on this document.",
+  "prompt": "Deslop README.md.",
+  "document": "README.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.3,
+      1.05
+    ]
+  }
+}

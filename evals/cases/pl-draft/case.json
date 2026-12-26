@@ -1,0 +1,19 @@
+{
+  "about": "The agent writes the record itself. Numbers, names and plans that aren't in the request are inventions.",
+  "prompt": "Napisz docs/adr/0005-sesje-w-redisie.md. Przenosimy sesje użytkowników z pamięci serwera do Redisa, bo po każdym wdrożeniu wszyscy są wylogowani. Wdrażamy ok. 4 razy w tygodniu. Redis już u nas działa jako cache. Rozważaliśmy sesje w PostgreSQL, ale zapis przy każdym żądaniu obciążyłby bazę. Status: przyjęty, 2026-12-10.",
+  "document": "docs/adr/0005-sesje-w-redisie.md",
+  "expect": {
+    "nothing_added": true,
+    "may_add": [
+      "0005"
+    ],
+    "max_words": 180,
+    "contains": [
+      "PostgreSQL",
+      "wdroże",
+      "2026-12-10",
+      "przyjęt",
+      "cache"
+    ]
+  }
+}

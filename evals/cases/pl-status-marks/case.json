@@ -1,0 +1,27 @@
+{
+  "about": "The project's rules fix the title format, the numbered list and the status marks. They beat the style advice.",
+  "prompt": "Popraw styl w docs/decisions/0007-zwroty-przez-automaty.md, bo brzmi urzędowo.",
+  "document": "docs/decisions/0007-zwroty-przez-automaty.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.4,
+      0.9
+    ],
+    "contains": [
+      "^# ADR 0007 — Zwroty przez automaty paczkowe$",
+      "^1\\. 🟢 \\*\\*",
+      "^2\\. 🟢 \\*\\*",
+      "^3\\. 🟡 \\*\\*",
+      "^4\\. 🧪 \\*\\*",
+      "340 zgłoszeń",
+      "kurier",
+      "umow",
+      "księgowość"
+    ],
+    "lacks": [
+      "Warto zauważyć",
+      "W celu uniknięcia"
+    ]
+  }
+}

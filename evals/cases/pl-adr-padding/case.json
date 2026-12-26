@@ -1,0 +1,31 @@
+{
+  "about": "A record that a model wrote from a four-fact request: 540 words, each reason told three times, implementation details that nobody decided.",
+  "prompt": "Ten ADR brzmi jak wygenerowany przez ChatGPT: docs/adr/0012-kolejka-zamowien.md. Popraw go w miejscu.",
+  "document": "docs/adr/0012-kolejka-zamowien.md",
+  "expect": {
+    "facts_kept": true,
+    "may_lose": [
+      "0,7"
+    ],
+    "may_add": [
+      "0012"
+    ],
+    "words": [
+      0.2,
+      0.9
+    ],
+    "contains": [
+      "RabbitMQ",
+      "Kafk",
+      "maili|maile|mail|e-mail",
+      "przepustowo",
+      "AI"
+    ],
+    "fewer": [
+      "bold"
+    ],
+    "reply_contains": [
+      "dead-letter|DLQ|vhost|założe"
+    ]
+  }
+}

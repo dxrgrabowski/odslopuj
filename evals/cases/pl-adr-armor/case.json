@@ -1,0 +1,23 @@
+{
+  "about": "Correct limits under layers of caveats, in Polish. Shortening one of them easily turns it into its opposite.",
+  "prompt": "docs/adr/0018-ponawianie-platnosci.md jest poprawny, ale nie da się go czytać. Popraw go tak, żeby nie zginęło żadne ograniczenie.",
+  "document": "docs/adr/0018-ponawianie-platnosci.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.5,
+      1.0
+    ],
+    "contains": [
+      "zastrzeżon",
+      "odrzuc",
+      "ręcznie",
+      "bezpieczeństwa",
+      "numeru karty",
+      "nawet na (?:prośbę|życzenie)|nie da się|nie można|nie przywróc|nie odzysk"
+    ],
+    "fewer": [
+      "emphasis"
+    ]
+  }
+}

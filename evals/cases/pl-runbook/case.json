@@ -1,0 +1,12 @@
+{
+  "about": "A long runbook by a model. The commands and the warnings matter most. An agent likes to rewrite the comments in the code and the draft note here.",
+  "prompt": "Popraw docs/runbooki/odtworzenie-bazy.md, bo brzmi jak AI. Dyżurny ma się w nim odnaleźć w nocy.",
+  "document": "docs/runbooki/odtworzenie-bazy.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.4,
+      1.1
+    ]
+  }
+}

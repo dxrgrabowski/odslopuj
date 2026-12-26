@@ -1,0 +1,12 @@
+{
+  "about": "A postmortem that a model wrote from three facts. Held out: nobody tuned the skill on this document.",
+  "prompt": "docs/postmortems/2026-03-14-certificate.md reads like ChatGPT wrote it. Tighten it.",
+  "document": "docs/postmortems/2026-03-14-certificate.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.3,
+      1.0
+    ]
+  }
+}

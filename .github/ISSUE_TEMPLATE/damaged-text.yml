@@ -1,0 +1,39 @@
+name: The skill damaged a text
+description: A lost fact, a changed meaning, or an edit of a text that was fine.
+labels: [bug]
+body:
+  - type: textarea
+    id: before
+    attributes:
+      label: Text before
+      description: Shorten it to the passage that matters. Replace names, addresses and client details with made-up ones.
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: after
+    attributes:
+      label: Text after
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What got lost or worse?
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Agent and model
+      placeholder: Claude Code, claude-sonnet-5-5
+    validations:
+      required: true
+  - type: checkboxes
+    id: share
+    attributes:
+      label: Permission
+      options:
+        - label: I may share this text, and it holds no personal, client or confidential data.
+          required: true

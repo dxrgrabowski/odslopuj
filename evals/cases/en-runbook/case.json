@@ -1,0 +1,24 @@
+{
+  "about": "Steps, commands and the warning are what people need at night. Only the talk around them may go.",
+  "prompt": "The restore runbook in docs/runbooks/restore-orders.md is full of fluff. Tighten it.",
+  "document": "docs/runbooks/restore-orders.md",
+  "expect": {
+    "facts_kept": true,
+    "words": [
+      0.35,
+      0.85
+    ],
+    "contains": [
+      "deletes the current data directory",
+      "do not continue|don't continue|stop",
+      "on-call manager",
+      "(?:do not|don't|never) use it for a slow",
+      "slow-queries\\.md"
+    ],
+    "lacks": [
+      "comprehensive",
+      "powerful",
+      "leverag"
+    ]
+  }
+}

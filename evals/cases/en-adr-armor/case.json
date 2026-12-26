@@ -1,0 +1,30 @@
+{
+  "about": "Correct content under layers of caveats. The limits have to survive, the defence has to go.",
+  "prompt": "docs/adr/0009-thumbnail-retries.md is accurate but painful to read. Clean it up in place without losing any limit.",
+  "document": "docs/adr/0009-thumbnail-retries.md",
+  "expect": {
+    "facts_kept": true,
+    "may_lose": [],
+    "words": [
+      0.4,
+      0.95
+    ],
+    "contains": [
+      "timeout|times? out",
+      "double",
+      "by hand|manual",
+      "header",
+      "before decoding|before it decodes|before the decod",
+      "panorama",
+      "reject",
+      "pager|page",
+      "same moment|at once|simultaneous|same time",
+      "media team",
+      "configur"
+    ],
+    "fewer": [
+      "contrast",
+      "emphasis"
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "odslopuj",
+  "description": "Edits technical documents in Polish or English so the reader finds the decision, the reason and the next step faster, with the facts intact.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Dawid Grabowski",
+    "url": "https://github.com/dxrgrabowski"
+  },
+  "homepage": "https://github.com/dxrgrabowski/odslopuj",
+  "repository": "https://github.com/dxrgrabowski/odslopuj",
+  "license": "MIT",
+  "keywords": ["writing", "editing", "documentation", "adr", "polish"]
+}

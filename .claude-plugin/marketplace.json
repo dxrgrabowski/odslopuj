@@ -1,0 +1,15 @@
+{
+  "name": "odslopuj",
+  "description": "Edits technical documents in Polish and English and checks that the facts survived.",
+  "owner": {
+    "name": "Dawid Grabowski",
+    "url": "https://github.com/dxrgrabowski"
+  },
+  "plugins": [
+    {
+      "name": "odslopuj",
+      "source": "./",
+      "description": "Edits technical documents in Polish or English so the reader finds the decision, the reason and the next step faster, with the facts intact."
+    }
+  ]
+}
