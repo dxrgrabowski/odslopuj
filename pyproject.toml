@@ -1,0 +1,12 @@
+# Settings for the linter. The project isn't a Python package.
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RET", "PTH", "RUF"]
+ignore = [
+    "E501",   # the formatter wraps code, and a long regular expression is clearer in one piece
+    "RUF001", # ambiguous characters: the checker is about dashes, quotation marks and arrows
+    "UP045",  # Optional stays readable on Python 3.9
+]

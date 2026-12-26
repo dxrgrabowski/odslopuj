@@ -1,0 +1,728 @@
+"""Tests for skills/odslopuj/scripts/odslopuj.py. All sample documents are made up."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import ClassVar
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "skills" / "odslopuj" / "scripts"))
+
+import odslopuj  # noqa: E402
+
+
+def document(text: str) -> odslopuj.Document:
+    return odslopuj.Document(textwrap.dedent(text).lstrip("\n"))
+
+
+def signals(text: str, language: str) -> dict[str, odslopuj.Signal]:
+    return {signal.name: signal for signal in odslopuj.find_signals(document(text), language)}
+
+
+def differences(before: str, after: str) -> list[tuple[str, str, str]]:
+    found = odslopuj.compare_documents(document(before), document(after))
+    return [(item.level, item.kind, item.text) for item in found]
+
+
+class ReadingMarkdown(unittest.TestCase):
+    def test_prose_keeps_offsets_and_hides_protected_text(self) -> None:
+        doc = document(
+            """
+            ---
+            title: Kolejka
+            ---
+            # Kolejka `orders`
+
+            Opis [umowy](https://example.com/a_(b)), zob. https://example.com/c.
+
+            <!-- notatka -->
+            """
+        )
+        self.assertEqual(len(doc.prose), len(doc.raw))
+        self.assertEqual(doc.prose.count("\n"), doc.raw.count("\n"))
+        for hidden in ("title", "orders", "example.com", "notatka"):
+            self.assertNotIn(hidden, doc.prose)
+        self.assertEqual(doc.front_matter, "---\ntitle: Kolejka\n---")
+        self.assertEqual([item.text for item in doc.links], ["https://example.com/a_(b)", "https://example.com/c"])
+        self.assertEqual(doc.code_spans, [odslopuj.Item("orders", 4)])
+
+    def test_front_matter_counts_only_at_the_top(self) -> None:
+        self.assertEqual(document("Tekst\n\n---\na: b\n---\n").front_matter, "")
+        empty = document("---\n---\n# Runbook\n\nStop `orders` within 5 minutes.\n\n---\n\n## Next\n")
+        self.assertEqual(empty.front_matter, "---\n---")
+        self.assertIn("Stop", empty.prose)
+        divider = document("---\n# Runbook\n\nStop `orders` within 5 minutes.\n\n---\n\n## Next\n")
+        self.assertEqual(divider.front_matter, "")
+        self.assertIn("Stop", divider.prose)
+
+    def test_indented_fence_or_blockquote_fence_inside_code_does_not_close_outer_fence(self) -> None:
+        nested = document('```python\ndef f():\n    return """\n    ```\n    """\n```\n\nWe retry 5 times. [TBD]\n')
+        self.assertEqual(len(nested.code_blocks), 1)
+        self.assertIn("We retry 5 times", nested.prose)
+        quoted = document("```md\n> ```\n```\n\nWe retry 5 times.\n")
+        self.assertEqual(len(quoted.code_blocks), 1)
+        self.assertIn("We retry 5 times", quoted.prose)
+        trailing = document("```\na\n```>\nb\n```\n\nKeep 99 retries.\n")
+        self.assertEqual(len(trailing.code_blocks), 1)
+        self.assertIn("Keep 99 retries", trailing.prose)
+        indented_fence = document("Example:\n\n    ```\n    echo hi\n\nImportant rule: keep 50 retries.\n")
+        self.assertEqual(len(indented_fence.code_blocks), 1)
+        self.assertIn("keep 50 retries", indented_fence.prose)
+
+    def test_comment_or_pre_inside_code_span_and_fence_inside_comment(self) -> None:
+        doc = document("Escape `<!--` and `<pre>` here.\n\nWe retry 5 times. [TBD]\n\n<!-- note -->\n</pre>\n")
+        self.assertIn("We retry 5 times", doc.prose)
+        self.assertEqual([item.text for item in doc.code_spans], ["<!--", "<pre>"])
+        self.assertEqual(len(doc.comments), 1)
+        commented = document("<!--\n```\n-->\n\nWe retry 5 times.\n")
+        self.assertEqual(commented.code_blocks, [])
+        self.assertIn("We retry 5 times", commented.prose)
+        pre_comment = document("<pre>\n<!-- keep me -->\nrm -rf /tmp/x\n</pre>\n")
+        self.assertEqual(pre_comment.comments, [])
+        self.assertEqual(pre_comment.code_blocks[0].text, "<pre>\n<!-- keep me -->\nrm -rf /tmp/x\n</pre>")
+
+    def test_unmatched_backticks_do_not_cross_fences_lists_or_table_rows(self) -> None:
+        cases = (
+            ("Open a block with ``` like this:\n```sh\nrm -rf /data\n```\nDone.\n", "/data", "/srv"),
+            ("Press the ` key.\n```sh\necho `date`\nrm -rf /data\n```\n", "/data", "/srv"),
+            ("- Press the ` key.\n  ```sh\n  echo `date`\n  rm -rf /data\n  ```\n", "/data", "/srv"),
+        )
+        for before, old, new in cases:
+            with self.subTest(before[:30]):
+                found = differences(before, before.replace(old, new))
+                self.assertIn(("lost", "code block"), {(level, kind) for level, kind, _ in found})
+        table = document("| Col |\n|---|\n| stray ` tick |\n| keep 42 |\n| other ` tick |\n")
+        self.assertIn("keep 42", table.prose)
+        items = document("- item with ` stray tick\n- keep 42 retries\n- another ` stray tick\n")
+        self.assertIn("keep 42 retries", items.prose)
+        # Multi-line code spans inside one paragraph must not break on pipes, lazy quote lines or "30.",
+        # while a ">" blank line inside a blockquote still ends the paragraph.
+        for before in (
+            "Run `cat x\n| grep y` then `rm -rf /data` now.\n",
+            "> Run `make\nbuild` then `rm -rf /data` now.\n",
+            "Set `retry\n30. max` then run `rm -rf /data` now.\n",
+            "> Press the ` key.\n>\n> Run `rm -rf /data` now.\n",
+        ):
+            with self.subTest(before[:25]):
+                found = differences(before, before.replace("/data", "/srv"))
+                self.assertIn(("lost", "code", "rm -rf /data"), found)
+
+    def test_code_blocks_in_lists_with_tildes_and_unclosed(self) -> None:
+        doc = document(
+            """
+            - krok
+
+              ```sh
+              echo "**nie**"
+              ```
+
+            ~~~
+            ```
+            ~~~
+
+            ```
+            bez końca
+            """
+        )
+        self.assertEqual([item.line for item in doc.code_blocks], [3, 7, 11])
+        self.assertNotIn("nie", doc.prose)
+        self.assertNotIn("końca", doc.prose)
+
+    def test_longer_fence_is_not_closed_by_a_shorter_one(self) -> None:
+        doc = document("````\n```\nkod\n```\n````\n\nproza\n")
+        self.assertEqual(len(doc.code_blocks), 1)
+        self.assertIn("proza", doc.prose)
+
+    def test_code_span_with_backtick_inside_and_no_span_across_paragraphs(self) -> None:
+        self.assertEqual(document("``a ` b``").code_spans, [odslopuj.Item("a ` b", 1)])
+        self.assertEqual(document("koszt ` jeden\n\ndrugi ` akapit").code_spans, [])
+
+    def test_code_keeps_its_own_indentation(self) -> None:
+        doc = document("- krok\n\n  ```yaml\n  a:\n    b: 1\n  ```\n")
+        self.assertEqual(doc.code_blocks[0].text, "```yaml\na:\n  b: 1\n```")
+
+    def test_indented_and_preformatted_code(self) -> None:
+        doc = document("Uruchom:\n\n    rm -rf /var/data\n\nPotem:\n\n<pre>\na -> b\n</pre>\n")
+        self.assertEqual([item.text for item in doc.code_blocks], ["    rm -rf /var/data", "<pre>\na -> b\n</pre>"])
+        self.assertNotIn("->", doc.prose)
+
+    def test_continued_list_item_is_not_code(self) -> None:
+        doc = document("1. Krok\n\n    Dalszy ciąg kroku.\n\n    - punkt\n")
+        self.assertEqual(doc.code_blocks, [])
+        self.assertIn("Dalszy", doc.prose)
+
+    def test_reference_links_and_footnotes(self) -> None:
+        doc = document("Zob. [umowę][1] i pomiar[^1].\n\n[1]: https://example.com/u\n[^1]: Zmierzone na 40 hostach.\n")
+        self.assertEqual([item.text for item in doc.links], ["https://example.com/u"])
+        self.assertIn("40 hostach", doc.prose)
+
+    def test_links_in_html(self) -> None:
+        doc = document('<a href="https://example.com/a"><img src="b.png"></a>')
+        self.assertEqual({item.text for item in doc.links}, {"https://example.com/a", "b.png"})
+
+    def test_windows_line_endings_and_byte_order_mark(self) -> None:
+        doc = odslopuj.Document("\ufeff# Tytuł\r\n\r\nTekst\r\n")
+        self.assertEqual(doc.raw, "# Tytuł\n\nTekst\n")
+        self.assertEqual(doc.headings(), [odslopuj.Item("Tytuł", 1)])
+
+    def test_language(self) -> None:
+        self.assertEqual(
+            odslopuj.detect_language("Zamówienia trafiają do kolejki, która działa przez całą dobę."), "pl"
+        )
+        self.assertEqual(odslopuj.detect_language("Kolejka nie dziala, bo nie ma jej w konfiguracji dla testow."), "pl")
+        self.assertEqual(odslopuj.detect_language("Orders go to the queue that runs all day for the warehouse."), "en")
+
+
+class FindingSignals(unittest.TestCase):
+    CLEAN: ClassVar[dict[str, str]] = {
+        "pl": """
+            # ADR 7 — RabbitMQ przekazuje zamówienia do magazynu
+
+            Status: przyjęty
+
+            Sklep wysyła do magazynu ok. 40 zamówień na minutę. RabbitMQ już u nas działa i obsługuje maile.
+            Kafki nikt w zespole nie prowadził, a jej utrzymanie spadłoby na trzy osoby.
+
+            - Awaria brokera zatrzyma jednocześnie maile i zamówienia.
+            - Z brokera nie odtworzymy historii zamówień.
+            """,
+        "en": """
+            # ADR 7 — RabbitMQ carries orders to the warehouse
+
+            Status: accepted
+
+            The shop sends about 40 orders per minute to the warehouse. RabbitMQ already runs here for email.
+            Nobody on the team has operated Kafka, and three people would have to keep it alive.
+
+            - A broker outage stops email and orders at the same time.
+            - We can't replay past orders from the broker.
+            """,
+    }
+
+    def test_clean_documents_are_silent(self) -> None:
+        for language, text in self.CLEAN.items():
+            with self.subTest(language):
+                self.assertEqual(signals(text, language), {})
+
+    def test_each_rate_fires_in_both_languages(self) -> None:
+        samples = {
+            "bold": ("**Zysk:** a. **Koszt:** b. **Ryzyko:** c.", "**Gain:** a. **Cost:** b. **Risk:** c."),
+            "fragment": (
+                "- Brak kosztu licencji\n- Brak migracji\n- **Wydajność:** Brak danych",
+                "- No license cost\n- No migration\n- **Speed:** No data",
+            ),
+            "arrow": ("kod → test → wdrożenie -> alarm", "code → test → deploy -> alert"),
+            "dash": (
+                "Kolejka — trwała — czeka na magazyn — zawsze.",
+                "The queue — durable — waits for the warehouse—even at night.",
+            ),
+            "contrast": (
+                "Liczymy wiersze, a nie pliki. Czytamy różnicę, nie całe repo. To nie test, ale próba.",
+                "It counts rows, not files. It reads the diff instead of the repo. It's a trial rather than a test.",
+            ),
+            "chain": (
+                "Test trwa krócej, więc CI nie czeka, dzięki czemu wydanie wychodzi, co pozwala spać.",
+                "The test is faster, so CI is idle, which means we ship, making it cheap.",
+            ),
+            "emphasis": (
+                "Wyłącznie hub, świadoma decyzja, twardy limit, realny koszt.",
+                "Every push, exactly one owner, never twice, always logged.",
+            ),
+        }
+        self.assertEqual(set(samples), set(odslopuj.RATES))
+        for name, texts in samples.items():
+            for language, text in zip(("pl", "en"), texts):
+                with self.subTest(name, language=language):
+                    self.assertIn(name, signals(text, language))
+
+    def test_code_is_never_a_signal(self) -> None:
+        self.assertEqual(signals("```\na → b → c -> d\n```\nUżyj `a -> b`, `b -> c` i `c -> d`.", "pl"), {})
+
+    def test_dash_that_only_separates_a_label_is_layout(self) -> None:
+        text = (
+            "# A — b\n\n- [Runbook](r.md) — uruchamianie\n- **Port** — 8080\n- `run` — start\n- [ADR](a.md) — decyzje\n"
+        )
+        self.assertNotIn("dash", signals(text, "pl"))
+
+    def test_status_marks_are_not_a_signal(self) -> None:
+        self.assertEqual(
+            signals("| Decyzja | Status |\n|---|---|\n| Kolejka | 🟢 |\n| Baza | 🟡 |\n| API | 🟢 |", "pl"), {}
+        )
+
+    def test_lists(self) -> None:
+        text = "# Plan\n\n" + "\n".join(f"- Serwis {name} dostaje własną kolejkę" for name in "abcdefghij")
+        self.assertEqual(signals(text, "pl")["lists"].value, 91)
+
+    def test_long_sentences(self) -> None:
+        sentence = "The worker reads " + "one more record and " * 9 + "stops there."
+        self.assertEqual(signals("\n\n".join([sentence] * 3), "en")["long"].lines, [1, 3, 5])
+
+    def test_long_table_rows_are_not_sentences(self) -> None:
+        row = "| " + "one more word " * 15 + "| and " + "one more word " * 5 + "|\n"
+        self.assertNotIn("long", signals("| a | b |\n|---|---|\n" + row * 4, "en"))
+
+    def test_repeated_figure(self) -> None:
+        text = "# A\n\n40 zamówień\n\n# B\n\nprzy 40 zamówieniach\n\n# C\n\ntylko 40 zamówień\n\n# D\n\nport 8080\n"
+        repeated = signals(text, "pl")["repeat"]
+        self.assertEqual((repeated.text, repeated.lines), ("40", [3, 7, 11]))
+
+    def test_years_identifiers_and_numbering_do_not_count_as_repeated(self) -> None:
+        text = "".join(
+            f"## {n}. Część\n\nADR-0012 z 2026 roku, uint16, wersja v18, 100 sztuk\n\n" for n in range(11, 15)
+        )
+        self.assertNotIn("repeat", signals(text, "pl"))
+
+    def test_residue(self) -> None:
+        samples = {
+            "placeholder": ("Autor: [do uzupełnienia], kopia w <ZESPÓŁ>, klucz <ID>.", "Owner: [your team]"),
+            "chat": ("Oczywiście! Oto dokument.", "I hope this helps with the rollout."),
+        }
+        self.assertEqual(set(samples), set(odslopuj.RESIDUE))
+        for name, texts in samples.items():
+            for language, text in zip(("pl", "en"), texts):
+                with self.subTest(name, language=language):
+                    self.assertIn(name, signals(text, language))
+        self.assertIn("placeholder", signals("Właściciel: <ZESPÓŁ>, ścieżka: <ŚCIEŻKA>, klucz: <ID>.", "pl"))
+
+    def test_ordinary_phrases_are_not_residue(self) -> None:
+        text = "Of course, the cache can be cold. See the [name](n.md) field, [add a user][1] or write YYYY-MM-DD."
+        self.assertEqual(signals(text, "en"), {})
+
+
+class ComparingDocuments(unittest.TestCase):
+    BEFORE = """
+        ---
+        id: 7
+        ---
+        # ADR 7: Kolejka zamówień
+
+        - **Status:** 🟢 Przyjęty
+        - **Data:** 2026-12-01
+
+        ## Kontekst
+
+        Sklep wysyła 40 zamówień na minutę do Kafki. Klient MUST ponowić wysyłkę 3 razy.
+        Zob. [umowę](https://example.com/umowa) i `orders.v1`.
+
+        ```sh
+        rabbitmqctl list_queues
+        ```
+        """
+
+    def edit(self, old: str, new: str) -> list[tuple[str, str, str]]:
+        self.assertIn(old, self.BEFORE)
+        return differences(self.BEFORE, self.BEFORE.replace(old, new))
+
+    def test_same_document_has_no_differences(self) -> None:
+        self.assertEqual(differences(self.BEFORE, self.BEFORE), [])
+
+    def test_each_sample_document_equals_itself(self) -> None:
+        samples = [path.read_text(encoding="utf-8") for path in (ROOT / "evals" / "cases").glob("*/workspace/**/*.md")]
+        for text in [*samples, "Pasmo 2.4-GHz i moduł ESP-IDF, GOV.UK's API z 03T12."]:
+            with self.subTest(text[:40]):
+                self.assertEqual(differences(text, text), [])
+
+    def test_lost_and_added_facts(self) -> None:
+        cases = {
+            ("40 zamówień", "wiele zamówień"): ("lost", "figure", "40"),
+            ("na minutę", "na minutę przez 24 godziny"): ("added", "figure", "24"),
+            ("`orders.v1`", "kolejkę"): ("lost", "code", "orders.v1"),
+            ("example.com/umowa", "example.com/inna"): ("lost", "link", "https://example.com/umowa"),
+            ("Przyjęty", "Odrzucony"): ("lost", "metadata", "Status: 🟢 Przyjęty"),
+            ("list_queues", "list_exchanges"): ("lost", "code block", "```sh\nrabbitmqctl list_queues\n```"),
+            ("id: 7", "id: 8"): ("lost", "front matter", "front matter changed"),
+        }
+        for (old, new), expected in cases.items():
+            with self.subTest(new):
+                self.assertIn(expected, self.edit(old, new))
+
+    def test_metadata_formats(self) -> None:
+        samples = (
+            "# A\n\n## Status\n\n{}\n",
+            "# A\n\n## 1. Status\n\n{}\n",
+            "*Status*: {}\n",
+            "- **Status:** {}\n",
+            "| Status | {} |\n",
+            "Deciders: {}\n",
+            "Właściciel: {}\n",
+            "**Supersedes:** {}\n",
+        )
+        for sample in samples:
+            with self.subTest(sample):
+                found = differences(sample.format("proposed"), sample.format("accepted"))
+                self.assertIn(("lost", "metadata"), {(level, kind) for level, kind, _ in found})
+
+    def test_data_is_a_date_only_with_a_number(self) -> None:
+        self.assertEqual(differences("**Data:** the rows we keep.\n", "**Data:** rows that stay.\n"), [])
+
+    def test_units_signs_and_currencies(self) -> None:
+        changed = {
+            ("limit 30 minutes", "limit 30 seconds"): "30 min",
+            ("limit 30 ms", "limit 30 s"): "30 ms",
+            ("limit 5s", "limit 5m"): "5 s",
+            ("limit 512 MiB", "limit 512 MB"): "512 MiB",
+            ("temperatura -18 stopni", "temperatura 18 stopni"): "-18",
+            ("koszt $40", "koszt €40"): "40 USD",
+            ("koszt 40 zł", "koszt 40 EUR"): "40 PLN",
+        }
+        for (before, after), lost in changed.items():
+            with self.subTest(after):
+                self.assertIn(("lost", "figure", lost), differences(before, after))
+        for before, after in (
+            ("czeka 30 s", "czeka 30 sekund"),
+            ("waits 1 hour", "waits 1 h"),
+            ("timeout 5m", "timeout 5 minutes"),
+            ("koszt $40", "koszt 40 USD"),
+            ("spadek o 40 %", "spadek o 40%"),
+            ("jest 12 000 wierszy", "jest 12000 wierszy"),
+            # Unit moved to a table header or shared range still shares sentence context ("limit").
+            ("limit 30 minut", "limit 30"),
+        ):
+            with self.subTest(after):
+                self.assertEqual(differences(before, after), [])
+        # Moving a unit from table cells to the column header leaves no lost or added facts.
+        moved_unit = differences("| Krok | 0–5 min |\n", "| Minuty | Krok |\n|---|---|\n| 0–5 | Krok |\n")
+        self.assertEqual([item for item in moved_unit if item[0] != "look"], [])
+
+    def test_unrelated_unitless_number_and_stopwords_do_not_hide_changes(self) -> None:
+        before = "Date: 2026-11-30\n\nKeep audit logs for 30 days.\n"
+        after = "Date: 2026-11-30\n\nKeep audit logs for 30 hours.\n"
+        self.assertIn(("lost", "figure", "30 days"), differences(before, after))
+        added = differences(
+            "The client retries the request 3 times.\n",
+            "The client retries the request 3 times. Delete the archive after 3 years.\n",
+        )
+        self.assertIn(("added", "figure", "3 years"), added)
+
+    def test_backticked_metadata_conditions_and_headings_compare_real_text(self) -> None:
+        status_diff = differences(
+            "Status: `proposed`\n\nThis cost is accepted by the team.\n",
+            "Status: `accepted`\n\nThis cost is proposed by the team.\n",
+        )
+        self.assertIn(("lost", "metadata", "Status: proposed"), status_diff)
+        cond_diff = differences(
+            "Do not promote unless `pg_is_in_recovery()` is false.\nSkip cleanup unless `DRY_RUN` is zero.\n",
+            "Skip cleanup unless `DRY_RUN` is zero.\n",
+        )
+        self.assertIn(("look", "condition", "unless `pg_is_in_recovery()` is false is gone"), cond_diff)
+        heading_diff = differences("## Rules (`AGENTS.md`)\n", "## Rules (`CLAUDE.md`)\n")
+        self.assertIn(("look", "heading", "Rules (`AGENTS.md`) is gone"), heading_diff)
+        self.assertEqual(
+            [
+                kind
+                for _, kind, _ in differences("## See the [guide](a.md)\n", "## See the guide\n")
+                if kind == "heading"
+            ],
+            [],
+        )
+        comment_removed = differences("Status: accepted <!-- proposed, accepted -->\n", "Status: accepted\n")
+        self.assertEqual([item for item in comment_removed if item[0] != "look"], [])
+        commented_status = differences(
+            "## Status\n\n<!-- proposed | accepted -->\n\nAccepted\n",
+            "## Status\n\n<!-- proposed | accepted -->\n\nProposed\n",
+        )
+        self.assertIn(("lost", "metadata", "Status: Accepted"), commented_status)
+
+    def test_short_code_spans_use_token_boundaries_and_numeric_code_spans_match_prose(self) -> None:
+        before = "Check `f`, `id` and `-p`. Use `--process-max` for valid backups. Storage answers 503.\n"
+        after = "Use `--process-max` for valid backups. Storage answers `503`.\n"
+        found = differences(before, after)
+        for lost in ("f", "id", "-p"):
+            self.assertIn(("lost", "code", lost), found)
+        self.assertNotIn(("lost", "figure", "503"), found)
+
+    def test_table_data_column_and_table_header_metadata(self) -> None:
+        before = "## 1. Setup\n\n## 2. Limits\n\n| Workers | Queue |\n|---|---|\n| 2 | orders |\n"
+        after = "## 1. Setup\n\n## 2. Limits\n\n| Workers | Queue |\n|---|---|\n| 1 | orders |\n"
+        found = differences(before, after)
+        self.assertIn(("lost", "figure", "2"), found)
+        self.assertIn(("added", "figure", "1"), found)
+        dissolved = differences("| Status | Meaning |\n|---|---|\n| 200 | OK |\n", "HTTP 200 means OK.\n")
+        self.assertNotIn("metadata", [kind for _, kind, _ in dissolved])
+
+    def test_indentation_of_code_is_a_fact(self) -> None:
+        found = differences("```yaml\na:\n  b: 1\n  c: 2\n```\n", "```yaml\na:\n  b: 1\nc: 2\n```\n")
+        self.assertEqual({level for level, _, _ in found}, {"lost", "added"})
+        moved = differences("```sh\nls\n```\n", "- krok\n\n  ```sh\n  ls\n  ```\n")
+        self.assertEqual([level for level, _, _ in moved if level != "look"], [])
+
+    def test_names_and_answers_in_table_cells(self) -> None:
+        found = differences("| Rotacja kluczy | Marek |\n", "| Rotacja kluczy | Piotr |\n")
+        self.assertEqual({text for _, _, text in found}, {"Marek is gone", "Piotr is new"})
+
+    def test_lost_comment_needs_a_look(self) -> None:
+        found = differences("<!-- BEGIN_TF_DOCS -->\nOpis.\n", "Opis.\n")
+        self.assertEqual([(level, kind) for level, kind, _ in found], [("look", "comment")])
+
+    def test_each_number_counts_wherever_it_stands(self) -> None:
+        places = """
+            - 40 na minutę
+            - czekamy najwyżej
+              41 razy
+            > 42 zgłoszenia
+
+            43 klientów i **44** firmy, (45), „46”, 47% i 48.
+
+            | 49 | tekst 50 |
+            |---|---|
+            | 51 | 52 dni |
+
+            1. 53 próby
+            * **54 MB** pamięci
+
+            ## Limit 55 zapytań
+            """
+        for number in range(40, 56):
+            with self.subTest(number):
+                changed = textwrap.dedent(places).replace(str(number), "7391")
+                self.assertIn(("lost", "figure"), {(level, kind) for level, kind, _ in differences(places, changed)})
+
+    def test_each_number_in_the_sample_documents_counts(self) -> None:
+        numbered = re.compile(r"^\s*(?:\|\s*\d+[.)]|(?:#+\s*)?(?:\d+(?:\.\d+)*[.)]?|\w+ \d+:))\s")
+        for path in sorted((ROOT / "evals" / "cases").glob("*/workspace/**/*.md")):
+            original = odslopuj.Document(path.read_text(encoding="utf-8"))
+            counts = odslopuj.Counter(figure.text for figure in odslopuj._figures(original))
+            for match in re.finditer(r"(?<![\w.,:/#`{<-])\d+%?(?![\w.:,/-]*\w)", original.prose):
+                start = original.prose.rfind("\n", 0, match.start()) + 1
+                if numbered.match(original.prose[start : match.end() + 2]):
+                    continue
+                number = match.group(0)
+                self.assertGreater(
+                    counts[number],
+                    0,
+                    f"{path.name}:{original.line_of(match.start())}: {number} missing from _figures",
+                )
+                changed = odslopuj.Document(original.raw[: match.start()] + "7391" + original.raw[match.end() :])
+                diffs = odslopuj.compare_documents(original, changed)
+                if counts[number] == 1:
+                    ok = any((d.level == "lost" and d.kind == "figure") or d.kind == "reference" for d in diffs)
+                else:
+                    ok = any(d.level == "added" and d.kind == "figure" and d.text.startswith("7391") for d in diffs)
+                if not ok:
+                    self.fail(f"{path.name}:{original.line_of(match.start())}: {number} changed unnoticed")
+
+    def test_known_number_with_unknown_neighbours_needs_a_look(self) -> None:
+        # Adding a unitless known number in new context asks for a look; adding a new unit is an added fact.
+        self.assertEqual(
+            self.edit("do Kafki.", "do Kafki. Wdrożenie obejmuje 3 serwery."),
+            [("look", "figure", "3 serwery is new")],
+        )
+        self.assertEqual(
+            self.edit("do Kafki.", "do Kafki. Wdrożenie potrwa 3 tygodnie."),
+            [("added", "figure", "3 weeks")],
+        )
+
+    def test_abbreviations_do_not_cut_the_context_of_a_number(self) -> None:
+        before = "W szczycie ok. 40 zamówień na minutę.\n\nPrzy 40 zam./min wystarczy jeden broker.\n"
+        self.assertEqual(differences(before, "Jeden broker wystarczy, bo w szczycie jest ok. 40 na minutę.\n"), [])
+
+    def test_repeating_a_fact_less_often_is_fine(self) -> None:
+        self.assertEqual(
+            differences("Limit to 40 na minutę. Przy 40 na minutę wystarczy.", "Limit to 40 na minutę."), []
+        )
+
+    def test_labels_are_names_and_not_numbers(self) -> None:
+        self.assertEqual(differences("Zadanie T4 trwa 4 dni.", "Zadanie trwa 4 dni."), [("look", "name", "T4 is gone")])
+        found = differences("Pole ma typ uint16.", "Pole ma typ uint32.")
+        self.assertEqual({text for _, _, text in found}, {"uint16 is gone", "uint32 is new"})
+        found = differences("Działa od v2.4.", "Działa od v2.5.")
+        self.assertEqual(found, [("lost", "figure", "2.4"), ("added", "figure", "2.5")])
+
+    def test_inflected_name_is_the_same_name(self) -> None:
+        self.assertEqual(self.edit("do Kafki", "przez Kafkę"), [])
+
+    def test_new_and_missing_names_need_a_look(self) -> None:
+        self.assertEqual(
+            self.edit("do Kafki", "do Redisa"), [("look", "name", "Kafki is gone"), ("look", "name", "Redisa is new")]
+        )
+
+    def test_marks_requirement_words_headings_and_quotations_need_a_look(self) -> None:
+        cases = {
+            ("🟢", "🟡"): ("look", "status mark", "🟢 1 → 0"),
+            ("MUST", "SHOULD"): ("look", "requirement word", "MUST 1 → 0"),
+            ("## Kontekst", "## Tło"): ("look", "heading", "Kontekst is gone"),
+        }
+        for (old, new), expected in cases.items():
+            with self.subTest(new):
+                self.assertIn(expected, self.edit(old, new))
+        found = differences("Klient napisał: „paczka nie doszła na czas”.", "Klient napisał, że paczka się spóźniła.")
+        self.assertEqual([kind for _, kind, _ in found], ["quotation"])
+
+    def test_status_column_of_a_schema_is_not_the_status_of_the_document(self) -> None:
+        row = "| status | text | pending or sent |\n"
+        self.assertEqual([kind for _, kind, _ in differences(row, "")], [])
+        self.assertIn("metadata", [kind for _, kind, _ in differences("| Status | accepted |\n", "")])
+
+    def test_lost_condition_needs_a_look(self) -> None:
+        cases = {
+            "Usunięcia nie da się cofnąć nawet na prośbę klienta.": (
+                "Dane usuwamy, także na prośbę klienta.",
+                ["nawet na prośbę klienta is gone"],
+            ),
+            "Don't restart it unless the replica is down.": (
+                "Don't restart it.",
+                ["unless the replica is down is gone"],
+            ),
+            "It can't be undone, even on request.": ("Nobody can undo it, even on a client's request.", []),
+            "Until now it was dropped, even though it was valid.": ("It was dropped. It was valid.", []),
+        }
+        for before, (after, expected) in cases.items():
+            with self.subTest(before):
+                found = differences(before, after)
+                self.assertEqual([text for _, kind, text in found if kind == "condition"], expected)
+
+    def test_estimate_that_becomes_exact_needs_a_look(self) -> None:
+        rough, exact = "Storage costs about 35 EUR.", "Storage costs 35 EUR."
+        self.assertEqual(differences(rough, exact), [("look", "figure", "35 EUR is now exact")])
+        self.assertEqual(differences(exact, rough), [("look", "figure", "35 EUR is now approximate")])
+        self.assertEqual(differences("Trwa ok. 40 s.", "Zajmuje to trwale około 40 s."), [])
+
+    def test_numbers_of_sections_are_not_facts(self) -> None:
+        before = "## 4. Propozycja\n\n### 4.1 Algorytm\n\nLimit to 100.\n\n### 4.2 Redis\n\nWygasa po 120 s.\n"
+        after = "## Propozycja\n\n### Algorytm\n\nLimit to 100.\n\n### Redis\n\nWygasa po 120 s.\n"
+        self.assertEqual([level for level, _, _ in differences(before, after) if level != "look"], [])
+
+    def test_references_inside_the_document_need_a_look(self) -> None:
+        found = differences("Zob. sekcja 6 i [kontakty](#kontakty).\n", "Zob. sekcja 5 i [kontakty](#kto-pomoze).\n")
+        self.assertEqual({(level, kind) for level, kind, _ in found}, {("look", "reference")})
+        self.assertEqual(len(found), 4)
+        for text in ("Zob. sekcje 1.2, 4 i 7.", "See sections 1.2, 4 and 7.", "Zob. pkt 1.2, 4–7.", "Tak (zob. 4.7)."):
+            with self.subTest(text):
+                found = differences("Tak.", text)
+                self.assertEqual({(level, kind) for level, kind, _ in found}, {("look", "reference")})
+        self.assertIn(("lost", "figure", "40"), differences("We see 40 errors a day.", "We see errors each day."))
+
+    def test_numbering_is_not_a_fact(self) -> None:
+        self.assertEqual(
+            differences("1. Zatrzymaj\n2. Włącz\n\n### Opcja 5\n", "Zatrzymaj, włącz\n\n### Opcja\n"),
+            [("look", "heading", "Opcja 5 is gone")],
+        )
+
+    def test_number_of_a_table_row_can_get_its_own_column(self) -> None:
+        together, apart, without = "| 1. Kopia | 5 min |\n", "| 1 | Kopia | 5 min |\n", "| Kopia | 5 min |\n"
+        for before, after in ((together, apart), (apart, together), (together, without)):
+            with self.subTest(after):
+                self.assertEqual(differences(before, after), [])
+
+
+class CommandLine(unittest.TestCase):
+    def run_command(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = odslopuj.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def file(self, name: str, text: str) -> str:
+        path = self.folder / name
+        path.write_text(text, encoding="utf-8")
+        return str(path)
+
+    def test_check(self) -> None:
+        clean = self.file("clean.md", "Zamówienia trafiają do kolejki, a magazyn je odbiera.\n")
+        sloppy = self.file("sloppy.md", "Autor: [do uzupełnienia]\n")
+        self.assertEqual(self.run_command("check", clean)[0], 0)
+        code, out, _ = self.run_command("check", clean, sloppy)
+        self.assertEqual(code, 1)
+        self.assertIn('not filled in: "[do uzupełnienia]" (line 1)', out)
+
+    def test_compare_explains_a_lost_condition(self) -> None:
+        before = self.file("before.md", "Usunięcia nie da się cofnąć nawet na prośbę klienta.\n")
+        after = self.file("after.md", "Dane usuwamy, także na prośbę klienta.\n")
+        code, out, _ = self.run_command("compare", before, after)
+        self.assertEqual(code, 0)
+        self.assertIn("LOOK  condition        nawet na prośbę klienta is gone (line 1)", out)
+        self.assertIn('"not even on request" doesn\'t mean "also on request"', out)
+
+    def test_check_json(self) -> None:
+        sloppy = self.file("sloppy.md", "Owner: [your team]\n")
+        code, out, _ = self.run_command("check", "--json", "--lang", "en", sloppy)
+        report = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertEqual((report[0]["language"], report[0]["signals"][0]["name"]), ("en", "placeholder"))
+
+    def test_compare(self) -> None:
+        before = self.file("before.md", "Limit to 40 na minutę.\n")
+        after = self.file("after.md", "Limit to 50 na minutę.\n")
+        self.assertEqual(self.run_command("compare", before, before)[0], 0)
+        code, out, _ = self.run_command("compare", before, after)
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"LOST\s+figure\s+40 \(original, line 1\)")
+        self.assertRegex(out, r"ADDED\s+figure\s+50 \(edited, line 1\)")
+        report = json.loads(self.run_command("compare", "--json", before, after)[1])
+        self.assertFalse(report["facts_kept"])
+
+    def test_only_a_look_is_not_an_error(self) -> None:
+        before = self.file("before.md", "# Tło\n\nLimit to 40.\n")
+        after = self.file("after.md", "# Kontekst\n\nLimit to 40.\n")
+        code, out, _ = self.run_command("compare", before, after)
+        self.assertEqual(code, 0)
+        self.assertIn("LOOK", out)
+        self.assertIn("all there", out)
+
+    def test_standard_input(self) -> None:
+        after = self.file("after.md", "Limit to 50.\n")
+        script = ROOT / "skills" / "odslopuj" / "scripts" / "odslopuj.py"
+        process = subprocess.run(
+            [sys.executable, str(script), "compare", "-", after],
+            input="Limit to 40 → stop.\n".encode(),
+            capture_output=True,
+            env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+            check=False,
+        )
+        self.assertEqual(process.returncode, 1, process.stderr.decode())
+        self.assertIn("40 (original, line 1)", process.stdout.decode("utf-8"))
+
+    def test_missing_file(self) -> None:
+        code, _, err = self.run_command("check", str(self.folder / "none.md"))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read", err)
+
+    def test_duplicate_stdin_is_rejected(self) -> None:
+        for argv in (("check", "-", "-"), ("compare", "-", "-")):
+            with self.subTest(argv):
+                code, _, err = self.run_command(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn("only be read once", err)
+
+
+class HostileInput(unittest.TestCase):
+    """A document can come from anywhere, so no input may stall the script."""
+
+    def test_repeated_marks_are_fast(self) -> None:
+        for piece in ("**a ", "__a ", "]](x)", "[", "[a](", "<!-- ", "<pre>", "` ", "`` ` ", "~~~\n", "<a ", "(", "| ", "- ", "1. ",
+                      "#", " ", "\n", "„a ", ", nie a", "http://", "**[", "to nie ", "1 000 ", "A"):  # fmt: skip
+            text = piece * (40_000 // len(piece))
+            with self.subTest(piece):
+                started = time.perf_counter()
+                document = odslopuj.Document(text)
+                for language in ("pl", "en"):
+                    odslopuj.find_signals(document, language)
+                odslopuj.compare_documents(document, odslopuj.Document(text[: len(text) // 2]))
+                self.assertLess(time.perf_counter() - started, 5)
+
+    def test_long_paragraph_with_code_spans_is_linear(self) -> None:
+        text = "Run `cmd` now.\n" * 4000
+        started = time.perf_counter()
+        doc = odslopuj.Document(text)
+        self.assertEqual(len(doc.code_spans), 4000)
+        self.assertLess(time.perf_counter() - started, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
