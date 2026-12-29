@@ -38,9 +38,9 @@ FENCE_CLOSE = re.compile(r"^(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)(?P<fence>`
 THEMATIC_BREAK = re.compile(
     r"^[ \t>]*[ ]{0,3}(?:-[ \t]*){3,}$|^[ \t>]*[ ]{0,3}(?:\*[ \t]*){3,}$|^[ \t>]*[ ]{0,3}(?:_[ \t]*){3,}$"
 )
-PARAGRAPH_LIST = re.compile(r"^[ \t>]*(?:[-*+]|1[.)])[ \t]+\S")
-ORDERED_LIST = re.compile(r"^[ \t>]*\d+[.)][ \t]+\S")
-ATX_HEADING = re.compile(r"^(?:(?:[ \t]*>)+[ \t]?)?[ ]{0,3}#{1,6}(?:[ \t]|$)")
+BLOCK_PREFIX = re.compile(r"(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)")
+LIST_MARKER = re.compile(r"(?:[-*+]|(?P<ordered>\d+[.)]))[ \t]+(?=\S)")
+ATX_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
 TABLE_SEPARATOR = re.compile(r"^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$")
 INLINE_TOKEN = re.compile(r"`+|<!--|<pre\b[^<>]*>", re.IGNORECASE)
 PRE_OPEN = re.compile(r"<pre\b[^<>]*>", re.IGNORECASE)
@@ -67,6 +67,13 @@ class Item:
 
     text: str
     line: int
+
+
+@dataclass(frozen=True)
+class _ListItem:
+    quote_depth: int
+    content_indent: int
+    ordered: bool
 
 
 @dataclass
@@ -157,7 +164,8 @@ class Document:
         offsets = self._line_starts
         line_count = len(lines)
         pos = start_pos
-        in_list, in_ordered_list, after_blank = False, False, True
+        list_items: list[_ListItem] = []
+        after_blank = True
         no_more_comments = no_more_pre = False
         no_tick_closer: dict[int, int] = {}
         cached_para_end = -1
@@ -171,12 +179,23 @@ class Document:
                 line_idx += 1
                 continue
             if pos == line_start:
-                if not line.strip():
+                quote_depth, indent, body_start = _block_prefix(line)
+                while list_items and list_items[-1].quote_depth > quote_depth:
+                    list_items.pop()
+                if not line[body_start:].strip():
                     after_blank = True
                     pos = line_end + 1
                     line_idx += 1
                     continue
-                if after_blank and not in_list and line.startswith(("    ", "\t")):
+                new_block = pos > cached_para_end
+                if after_blank or new_block:
+                    while (
+                        list_items
+                        and list_items[-1].quote_depth == quote_depth
+                        and list_items[-1].content_indent > indent
+                    ):
+                        list_items.pop()
+                if after_blank and not list_items and quote_depth == 0 and indent >= 4:
                     first_line, last_code = line_idx + 1, line_idx + 1
                     scan = line_idx + 1
                     while scan < line_count:
@@ -184,7 +203,7 @@ class Document:
                         if not s_line.strip():
                             scan += 1
                             continue
-                        if s_line.startswith(("    ", "\t")):
+                        if s_line[:4].expandtabs(4).startswith("    "):
                             last_code = scan + 1
                             scan += 1
                             continue
@@ -192,14 +211,14 @@ class Document:
                     self._add_indented_code(first_line, last_code)
                     end_offset = offsets[last_code] - 1 if last_code < line_count else n
                     pos = end_offset + 1
-                    after_blank, in_list, in_ordered_list = False, False, False
+                    after_blank = False
                     line_idx = last_code
                     continue
-                list_item = LIST_ITEM.match(line)
-                in_list = bool(list_item) or (in_list and line.startswith(" "))
-                # Set the list context at the paragraph start, before any continuation lines.
-                if pos > cached_para_end and (list_item or not in_list):
-                    in_ordered_list = bool(ORDERED_LIST.match(line))
+                if new_block:
+                    marker = LIST_MARKER.match(line, body_start)
+                    if marker and not THEMATIC_BREAK.match(line):
+                        width = len(line[: marker.end()].expandtabs(4)) - len(line[:body_start].expandtabs(4))
+                        list_items.append(_ListItem(quote_depth, indent + width, bool(marker["ordered"])))
                 after_blank = False
                 fence_match = FENCE_OPEN.match(line)
                 if fence_match:
@@ -229,7 +248,7 @@ class Document:
             if pos > cached_para_end:
                 if line_idx >= table_end and _starts_table(lines, line_idx):
                     table_end = _table_end(lines, line_idx)
-                cached_para_end = _paragraph_end(lines, offsets, line_idx, in_ordered_list, line_idx < table_end)
+                cached_para_end = _paragraph_end(lines, offsets, line_idx, list_items, line_idx < table_end)
             while pos < line_end:
                 token = INLINE_TOKEN.search(raw, pos, line_end)
                 if not token:
@@ -337,6 +356,23 @@ def _quote_depth(line: str) -> int:
     return match.group(0).count(">") if match else 0
 
 
+def _block_prefix(line: str) -> tuple[int, int, int]:
+    match = BLOCK_PREFIX.match(line)
+    quote = match["quote"]
+    # A quote marker can use one column of the following whitespace. Tabs advance to a four-column stop.
+    indent = len(match[0].expandtabs(4)) - len(quote.expandtabs(4)) - bool(quote and match["indent"])
+    return quote.count(">"), indent, match.end()
+
+
+def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
+    if not ATX_HEADING.match(line, start):
+        return False
+    for item in reversed(list_items):
+        if item.quote_depth == quote_depth and item.content_indent <= indent:
+            return indent - item.content_indent <= 3
+    return indent <= 3
+
+
 def _is_table_line(line: str) -> bool:
     if "|" not in line:
         return False
@@ -351,12 +387,11 @@ def _starts_table(lines: list[str], idx: int) -> bool:
     if "|" not in header or idx + 1 == len(lines):
         return False
     separator = lines[idx + 1]
+    if "|" not in separator or not TABLE_SEPARATOR.match(separator):
+        return False
+    depth, _, body_start = _block_prefix(header)
     return (
-        "|" in separator
-        and bool(TABLE_SEPARATOR.match(separator))
-        and _quote_depth(header) == _quote_depth(separator)
-        and not FENCE_OPEN.match(header)
-        and not ATX_HEADING.match(header)
+        depth == _quote_depth(separator) and not FENCE_OPEN.match(header) and not ATX_HEADING.match(header, body_start)
     )
 
 
@@ -366,27 +401,49 @@ def _table_end(lines: list[str], header_idx: int) -> int:
     idx = header_idx + 2
     while idx < len(lines):
         row = lines[idx]
-        if "|" not in row or _quote_depth(row) != quote_depth or FENCE_OPEN.match(row):
+        if "|" not in row:
+            break
+        depth, _, body_start = _block_prefix(row)
+        if (
+            depth != quote_depth
+            or LIST_MARKER.match(row, body_start)
+            or ATX_HEADING.match(row, body_start)
+            or FENCE_OPEN.match(row)
+            or THEMATIC_BREAK.match(row)
+        ):
             break
         idx += 1
     return idx
 
 
-def _paragraph_end(lines: list[str], offsets: list[int], line_idx: int, in_ordered_list: bool, table_row: bool) -> int:
+def _paragraph_end(
+    lines: list[str], offsets: list[int], line_idx: int, list_items: list[_ListItem], table_row: bool
+) -> int:
     """Limit inline code spans to their paragraph, table row or heading."""
     first_line = lines[line_idx]
-    if table_row or _is_table_line(first_line) or ATX_HEADING.match(first_line):
+    quote_depth, indent, body_start = _block_prefix(first_line)
+    marker = LIST_MARKER.match(first_line, body_start)
+    heading_start = marker.end() if marker else body_start
+    if (
+        table_row
+        or _is_table_line(first_line)
+        or _heading_at(first_line, heading_start, quote_depth, indent, list_items)
+    ):
         return offsets[line_idx] + len(first_line)
-    quote_depth = _quote_depth(first_line)
+    ordered_indents = {item.quote_depth: item.content_indent for item in list_items if item.ordered}
     for idx in range(line_idx + 1, len(lines)):
         line = lines[idx]
+        depth, indent, body_start = _block_prefix(line)
+        marker = LIST_MARKER.match(line, body_start)
+        ordered = marker["ordered"] if marker else None
+        # A numbered marker can interrupt prose if it starts at 1 or moves out of an ordered item's content.
+        list_boundary = marker and (ordered in (None, "1.", "1)") or indent < ordered_indents.get(depth, 0))
         if (
-            not line.lstrip(" \t>").strip()
-            or _quote_depth(line) > quote_depth
+            not line[body_start:].strip()
+            or depth > quote_depth
             or FENCE_OPEN.match(line)
-            or ATX_HEADING.match(line)
-            or PARAGRAPH_LIST.match(line)
-            or (in_ordered_list and ORDERED_LIST.match(line))
+            or _heading_at(line, body_start, depth, indent, list_items)
+            or list_boundary
             or _is_table_line(line)
             or _starts_table(lines, idx)
             or THEMATIC_BREAK.match(line)

@@ -123,6 +123,9 @@ class ReadingMarkdown(unittest.TestCase):
             ("1. Open.\n2. Press the ` key.\n3. Run `rm -rf /data` now.", 3),
             ("2. Line one\n   line two with ` key.\n3. Run `rm -rf /data` now.", 3),
             ("2) Line one\nline two with ` key.\n3) Run `rm -rf /data` now.", 3),
+            ("1. Open the editor.\n   - Press the ` key.\n2. Run `rm -rf /data` now.", 3),
+            ("1. Open.\n   - Type.\n\n   Press the ` key.\n2. Run `rm -rf /data` now.", 5),
+            ("> 1. Open.\n>\n>    Press the ` key.\n> 2. Run `rm -rf /data` now.", 4),
             ("Key | Meaning\n--- | ---\n` | backtick key\n`rm -rf /data` | deletes", 4),
             ("` | Meaning\n--- | ---\n`rm -rf /data` | deletes", 3),
             ("> Key | Meaning\n> --- | ---\n> ` | backtick key\n> `rm -rf /data` | deletes", 4),
@@ -130,6 +133,9 @@ class ReadingMarkdown(unittest.TestCase):
             ("## The ` key\nRun `rm -rf /data` now.", 2),
             ("> ## The ` key\n> Run `rm -rf /data` now.", 2),
             ("> Press the ` key.\n> ## Run `rm -rf /data` now", 2),
+            ("- ## The ` key\n  Run `rm -rf /data` now.", 2),
+            ("10. Open.\n\n    ## The ` key\n    Run `rm -rf /data` now.", 4),
+            ("10. Open.\n    ## The ` key\n    Run `rm -rf /data` now.", 3),
         )
         for before, line in cases:
             with self.subTest(before=before):
@@ -144,6 +150,28 @@ class ReadingMarkdown(unittest.TestCase):
         self.assertEqual(doc.code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("next 40. max", 2)])
         doc = document("Show the limit of\n30. max `retry\n40. max`.")
         self.assertEqual(doc.code_spans, [odslopuj.Item("retry 40. max", 2)])
+
+    def test_wrapped_number_inside_ordered_item_stays_in_code_span(self) -> None:
+        for before in (
+            "1. Set `retry\n   30. max` and use `rm -rf /data` now.",
+            "1.\tSet `retry\n\t30. max` and use `rm -rf /data` now.",
+        ):
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                self.assertEqual(
+                    document(before).code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("rm -rf /data", 2)]
+                )
+                self.assertEqual(
+                    document(after).code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("rm -rf /", 2)]
+                )
+                self.assertIn(("lost", "code", "rm -rf /data"), differences(before, after))
+
+    def test_list_marker_with_pipe_ends_table(self) -> None:
+        before = "Key | M\n--- | ---\na | b\n- Run `x |\n  y` and `rm -rf /data` now."
+        after = before.replace("/data", "/")
+        self.assertEqual(document(before).code_spans, [odslopuj.Item("x | y", 4), odslopuj.Item("rm -rf /data", 5)])
+        self.assertEqual(document(after).code_spans, [odslopuj.Item("x | y", 4), odslopuj.Item("rm -rf /", 5)])
+        self.assertIn(("lost", "code", "rm -rf /data"), differences(before, after))
 
     def test_table_header_and_rows_stay_at_the_same_quote_depth(self) -> None:
         for text in (
