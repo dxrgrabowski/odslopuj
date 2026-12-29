@@ -337,11 +337,18 @@ class FindingSignals(unittest.TestCase):
             "https://example.com/#?utm_source=chatgpt.com",
             "https://example.com/?next=?utm_source=chatgpt.com",
             "https://example.com/utm_source=chatgpt.com",
+            "[it](https://hl7.org/fhir/elementdefinition-definitions.html#ElementDefinition.contentReference)",
+            "https://example.com/oaicite",
             "The contentReferenceId and oaicite_parser fields.",
         )
         for sample in samples:
             with self.subTest(sample=sample):
                 self.assertEqual(signals(sample, "en"), {})
+
+    def test_full_citation_fragment_in_link_target_is_reported(self) -> None:
+        fragment = ":contentReference[oaicite:0]{index=0}"
+        found = signals(f"Read the [report](https://example.com/#{fragment}).", "en")
+        self.assertEqual(found["citation"].text, fragment)
 
     def test_invisible_artifacts(self) -> None:
         for char in "\u200b\u200c\u200d\u2060\ufeff\ue200\ue201\ue202":
@@ -356,7 +363,30 @@ class FindingSignals(unittest.TestCase):
                 )
 
     def test_leading_bom_and_emoji_joiners_are_silent(self) -> None:
-        self.assertEqual(signals("\ufeffTeam icons include 👨‍💻, 🧑‍🔧, 👩‍❤️‍👨, 🏴‍☠️ and 👩🏽‍🚒.", "en"), {})
+        text = "\ufeffTeam icons include 👨‍💻, 🧑‍🔧, 👩‍❤️‍👨, 🏴‍☠️, 👩🏽‍🚒, 🐈‍⬛, 🐦‍⬛, 🙂‍↔️ and 🙂‍↕️."
+        self.assertEqual(signals(text, "en"), {})
+
+    def test_joiners_in_persian_and_hindi_are_silent(self) -> None:
+        self.assertEqual(signals("The examples include می\u200cخواهد and क्\u200dष.", "en"), {})
+        for sample in ("a\u200cb", "a\u200db", "१\u200dक", "ی\u200c,"):
+            with self.subTest(sample=sample):
+                self.assertIn("invisible", signals(sample, "en"))
+
+    def test_only_unescaped_thinking_tags_are_reported(self) -> None:
+        tag = "<thinking>"
+        for count in range(4):
+            with self.subTest(count=count):
+                found = signals("\\" * count + tag, "en")
+                self.assertEqual(set(found), set() if count % 2 else {"thinking"})
+
+    def test_html_code_stays_in_prose_and_only_masks_artifact_checks(self) -> None:
+        text = "<code>oaicite</code>"
+        self.assertEqual(document(text).prose, "      oaicite       ")
+        self.assertEqual(signals(text, "en"), {})
+
+    def test_front_matter_is_silent(self) -> None:
+        text = "---\ntitle: a\u200bb\nlink: https://example.com/?utm_source=chatgpt.com\n---\n\nExport the report."
+        self.assertEqual(signals(text, "en"), {})
 
     def test_artifact_examples_in_code_and_comments_are_silent(self) -> None:
         example = (
@@ -369,6 +399,7 @@ class FindingSignals(unittest.TestCase):
             f"```text\n{example}\n```",
             f"Example:\n\n    {example}",
             f"<!--\n{example}\n-->",
+            f'<code class="example">{example}</code>',
         ):
             with self.subTest(sample=sample):
                 self.assertEqual(signals(sample, "en"), {})

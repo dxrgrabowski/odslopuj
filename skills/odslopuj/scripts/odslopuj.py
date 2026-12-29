@@ -86,6 +86,7 @@ class Document:
     comments: list[Item] = field(default_factory=list)
     _line_starts: list[int] = field(default_factory=list)
     _code_span_bounds: list[tuple[int, int]] = field(default_factory=list)
+    _link_starts: list[int] = field(default_factory=list, init=False)
     _body_with_markup: str = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -324,16 +325,22 @@ class Document:
                 self._add_link(match)
         for match in BARE_URL.finditer(self._text()):
             url = match.group(0).rstrip(".,;:!?)]*_")
-            self.links.append(Item(url, self.line_of(match.start())))
+            self._record_link(url, match.start())
             self._blank(match.start(), match.start() + len(url), fill="x")
         for match in HTML_TAG.finditer(self._text()):
             self._blank(*match.span())
 
     def _add_link(self, match: re.Match[str]) -> None:
-        target = match["target"].strip("<>")
+        raw_target = match["target"]
+        target = raw_target.strip("<>")
         if target:
-            self.links.append(Item(target, self.line_of(match.start("target"))))
+            start = match.start("target") + len(raw_target) - len(raw_target.lstrip("<>"))
+            self._record_link(target, start)
         self._blank(*match.span())
+
+    def _record_link(self, target: str, start: int) -> None:
+        self.links.append(Item(target, self.line_of(start)))
+        self._link_starts.append(start)
 
 
 def _quote_depth(line: str) -> int:
@@ -579,12 +586,17 @@ RESIDUE: dict[str, re.Pattern[str]] = {
 
 RESIDUE_NAMES = {"placeholder": "not filled in", "chat": "left over from a chat"}
 
-CITATION = _any_case(r":?\bcontentReference\b(?:\[oaicite:\d+\](?:\{index=\d+\})?)?|\boaicite\b(?::\d+)?")
+CITATION = _any_case(
+    r"(?P<fragment>:?\bcontentReference\[oaicite:\d+\](?:\{index=\d+\})?)|:?\bcontentReference\b|\boaicite\b(?::\d+)?"
+)
 THINKING_TAG = _any_case(r"</?(?:ant)?thinking[ \t]*/?>")
+HTML_CODE_TAG = _any_case(r"<(?P<close>/)?code(?=[\s>])[^<>]*>")
 CHATGPT_TRACKING = re.compile(r"(?:^|&(?:amp;)?)(utm_source=chatgpt\.com)(?=&|$)", re.IGNORECASE)
 INVISIBLE_ARTIFACT = re.compile(r"[\u200b-\u200d\u2060\ufeff\ue200-\ue202]")
 # Emoji ZWJ sequences can join pictographs, dingbats and skin tone modifiers.
-EMOJI_SYMBOL = re.compile(r"[\u2600-\u27bf\U0001f000-\U0001faff]")
+EMOJI_SYMBOL = re.compile(r"[\u2194\u2195\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]")
+# Arabic, Syriac, Thaana, Indic scripts, Myanmar and Khmer.
+JOINER_SCRIPT = re.compile(r"[\u0600-\u07bf\u0860-\u0dff\u1000-\u109f\u1780-\u17ff\ua9e0-\ua9ff\uaa60-\uaa7f]")
 
 
 @dataclass(frozen=True)
@@ -625,26 +637,72 @@ def _residue(document: Document) -> Iterator[Signal]:
 
 def _ai_artifacts(document: Document) -> Iterator[Signal]:
     # The prose mask hides tags and link targets that can contain artifacts.
-    body = document._body_with_markup
-    for name, reason, pattern in (
-        ("citation", "AI citation fragment", CITATION),
-        ("thinking", "stray thinking tag", THINKING_TAG),
-    ):
-        for match in pattern.finditer(body):
-            yield Signal(name, "artifact", reason, [document.line_of(match.start())], text=match[0])
+    body = _mask_html_code(document._body_with_markup)
+    for match in CITATION.finditer(body):
+        start = match.start()
+        if match["fragment"] or document.prose[start : match.end()] == match[0]:
+            yield Signal("citation", "artifact", "AI citation fragment", [document.line_of(start)], text=match[0])
 
-    for link in document.links:
+    for match in THINKING_TAG.finditer(body):
+        if not _is_escaped(body, match.start()):
+            yield Signal("thinking", "artifact", "stray thinking tag", [document.line_of(match.start())], text=match[0])
+
+    for link, start in zip(document.links, document._link_starts):
         path, _, query = link.text.partition("#")[0].partition("?")
         if match := CHATGPT_TRACKING.search(query):
-            line = link.line + path.count("\n") + query.count("\n", 0, match.start(1))
-            yield Signal("tracking", "artifact", "ChatGPT tracking parameter", [line], text=match[1])
+            offset = start + len(path) + 1 + match.start(1)
+            parameter = match[1]
+            if body[offset : offset + len(parameter)] == parameter:
+                yield Signal(
+                    "tracking", "artifact", "ChatGPT tracking parameter", [document.line_of(offset)], text=parameter
+                )
 
     for match in INVISIBLE_ARTIFACT.finditer(body):
         char, offset = match[0], match.start()
+        if char in "\u200c\u200d" and _joins_script(body, offset):
+            continue
         if char == "\u200d" and _joins_emoji(body, offset):
             continue
         reason = "private-use citation marker" if "\ue200" <= char <= "\ue202" else "unexpected invisible character"
         yield Signal("invisible", "artifact", reason, [document.line_of(offset)], text=f"U+{ord(char):04X}")
+
+
+def _mask_html_code(text: str) -> str:
+    """Blank complete HTML code elements for artifact checks while keeping offsets."""
+    parts = []
+    start = end = depth = 0
+    for tag in HTML_CODE_TAG.finditer(text):
+        if _is_escaped(text, tag.start()):
+            continue
+        if not tag["close"]:
+            if not depth:
+                start = tag.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if not depth:
+                parts.append(text[end:start])
+                end = tag.end()
+                parts.append(re.sub(r"[^\n]", " ", text[start:end]))
+    parts.append(text[end:])
+    return "".join(parts)
+
+
+def _is_escaped(text: str, offset: int) -> bool:
+    start = offset
+    while start and text[start - 1] == "\\":
+        start -= 1
+    return (offset - start) % 2 == 1
+
+
+def _joins_script(text: str, offset: int) -> bool:
+    if offset == 0 or offset + 1 == len(text):
+        return False
+    # An identifier continuation admits combining marks. Exclude numbers in these scripts.
+    return all(
+        JOINER_SCRIPT.fullmatch(char) and ("a" + char).isidentifier() and not char.isnumeric()
+        for char in (text[offset - 1], text[offset + 1])
+    )
 
 
 def _joins_emoji(text: str, offset: int) -> bool:

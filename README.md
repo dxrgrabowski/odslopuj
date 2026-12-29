@@ -108,7 +108,7 @@ docs/adr/0009-thumbnail-retries.md: en, 499 words, 5 signals
 A signal is a place to look, not a verdict. The project's own conventions come first.
 ```
 
-`check` also reports leaked citation tokens such as `oaicite`, stray `<thinking>` tags, `utm_source=chatgpt.com` in links, and invisible characters such as `U+200B`. It gives the line and reason and leaves the file untouched. It skips examples in code and comments, the file's opening byte order mark, and joiners within emoji sequences.
+`check` also reports leaked citation tokens such as `oaicite`, stray `<thinking>` tags, `utm_source=chatgpt.com` in links, and invisible characters such as `U+200B`. It gives the line and reason and leaves the file untouched. It skips YAML front matter, code examples and HTML comments. It allows backslash-escaped tags, the opening byte order mark and joiners that form emoji or occur in scripts that use them, such as Arabic.
 
 `compare` shows what an edit lost or added:
 
