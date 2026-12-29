@@ -73,6 +73,7 @@ class Document:
     ``prose`` has the same length and the same line breaks as ``raw``. Code, link
     targets, comments and tags are blanked out, so an offset in ``prose`` is an
     offset in ``raw`` and a regular expression over ``prose`` sees only words.
+    ``_body_with_markup`` keeps links and tags visible for artifact checks.
     Only Markdown is understood. Other formats pass as prose.
     """
 
@@ -85,6 +86,7 @@ class Document:
     comments: list[Item] = field(default_factory=list)
     _line_starts: list[int] = field(default_factory=list)
     _code_span_bounds: list[tuple[int, int]] = field(default_factory=list)
+    _body_with_markup: str = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.raw = self.raw.replace("\r\n", "\n").lstrip("\ufeff")
@@ -92,6 +94,9 @@ class Document:
         self._chars = list(self.raw)
         body_start = self._mask_front_matter()
         self._scan_blocks_and_inline(body_start)
+        self._body_with_markup = self._text()
+        for start, end in self._code_span_bounds:
+            self._blank(start, end, fill="x")  # still counts as one word in a sentence
         self._mask_links_and_html()
         self.prose = "".join(self._chars)
         del self._chars
@@ -249,7 +254,7 @@ class Document:
                         Item(" ".join(raw[token.end() : closer].split()), self.line_of(token.start()))
                     )
                     self._code_span_bounds.append((token.start(), closer + k))
-                    self._blank(token.start(), closer + k, fill="x")  # still counts as one word in a sentence
+                    self._blank(token.start(), closer + k)
                     pos = closer + k
                     if pos > line_end:
                         break
@@ -327,7 +332,7 @@ class Document:
     def _add_link(self, match: re.Match[str]) -> None:
         target = match["target"].strip("<>")
         if target:
-            self.links.append(Item(target, self.line_of(match.start())))
+            self.links.append(Item(target, self.line_of(match.start("target"))))
         self._blank(*match.span())
 
 
@@ -574,6 +579,13 @@ RESIDUE: dict[str, re.Pattern[str]] = {
 
 RESIDUE_NAMES = {"placeholder": "not filled in", "chat": "left over from a chat"}
 
+CITATION = _any_case(r":?\bcontentReference\b(?:\[oaicite:\d+\](?:\{index=\d+\})?)?|\boaicite\b(?::\d+)?")
+THINKING_TAG = _any_case(r"</?(?:ant)?thinking[ \t]*/?>")
+CHATGPT_TRACKING = re.compile(r"(?:^|&(?:amp;)?)(utm_source=chatgpt\.com)(?=&|$)", re.IGNORECASE)
+INVISIBLE_ARTIFACT = re.compile(r"[\u200b-\u200d\u2060\ufeff\ue200-\ue202]")
+# Emoji ZWJ sequences can join pictographs, dingbats and skin tone modifiers.
+EMOJI_SYMBOL = re.compile(r"[\u2600-\u27bf\U0001f000-\U0001faff]")
+
 
 @dataclass(frozen=True)
 class Signal:
@@ -592,6 +604,7 @@ class Signal:
 def find_signals(document: Document, language: str) -> list[Signal]:
     return [
         *_residue(document),
+        *_ai_artifacts(document),
         *_rates(document, language),
         *_lists(document),
         *_long_sentences(document, language),
@@ -608,6 +621,42 @@ def _residue(document: Document) -> Iterator[Signal]:
         for match in pattern.finditer(document.prose):
             found = " ".join(document.raw[match.start() : match.end()].split())
             yield Signal(name, "padding", RESIDUE_NAMES[name], [document.line_of(match.start())], text=found)
+
+
+def _ai_artifacts(document: Document) -> Iterator[Signal]:
+    # The prose mask hides tags and link targets that can contain artifacts.
+    body = document._body_with_markup
+    for name, reason, pattern in (
+        ("citation", "AI citation fragment", CITATION),
+        ("thinking", "stray thinking tag", THINKING_TAG),
+    ):
+        for match in pattern.finditer(body):
+            yield Signal(name, "artifact", reason, [document.line_of(match.start())], text=match[0])
+
+    for link in document.links:
+        path, _, query = link.text.partition("#")[0].partition("?")
+        if match := CHATGPT_TRACKING.search(query):
+            line = link.line + path.count("\n") + query.count("\n", 0, match.start(1))
+            yield Signal("tracking", "artifact", "ChatGPT tracking parameter", [line], text=match[1])
+
+    for match in INVISIBLE_ARTIFACT.finditer(body):
+        char, offset = match[0], match.start()
+        if char == "\u200d" and _joins_emoji(body, offset):
+            continue
+        reason = "private-use citation marker" if "\ue200" <= char <= "\ue202" else "unexpected invisible character"
+        yield Signal("invisible", "artifact", reason, [document.line_of(offset)], text=f"U+{ord(char):04X}")
+
+
+def _joins_emoji(text: str, offset: int) -> bool:
+    left = offset - 1
+    if left >= 0 and text[left] == "\ufe0f":
+        left -= 1
+    return bool(
+        left >= 0
+        and offset + 1 < len(text)
+        and EMOJI_SYMBOL.fullmatch(text[left])
+        and EMOJI_SYMBOL.fullmatch(text[offset + 1])
+    )
 
 
 def rate_offsets(document: Document, name: str, language: str, headings: Optional[set[int]] = None) -> list[int]:

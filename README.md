@@ -108,6 +108,8 @@ docs/adr/0009-thumbnail-retries.md: en, 499 words, 5 signals
 A signal is a place to look, not a verdict. The project's own conventions come first.
 ```
 
+`check` also reports leaked citation tokens such as `oaicite`, stray `<thinking>` tags, `utm_source=chatgpt.com` in links, and invisible characters such as `U+200B`. It gives the line and reason and leaves the file untouched. It skips examples in code and comments, the file's opening byte order mark, and joiners within emoji sequences.
+
 `compare` shows what an edit lost or added:
 
 ```text
@@ -133,6 +135,8 @@ It compares numbers with their units, links, code and status lines, and it point
 ## Credits
 
 We learned from [humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), [skill-deslop](https://github.com/stephenturner/skill-deslop), [deslop-text](https://github.com/adamdunkels/deslop-text) and [humanizer-pl](https://github.com/pielas-activy/humanizer-pl), and wrote our own text. The license of [de-slopify](https://github.com/Dicklesworthstone/agent_flywheel_clawdbot_skills_and_integrations) shuts out Anthropic and OpenAI, so a Google model read it and described its ideas. We measured six and kept two.
+
+The artifact checks draw on [blue-pencil](https://github.com/danjdewhurst/blue-pencil).
 
 ## License
 

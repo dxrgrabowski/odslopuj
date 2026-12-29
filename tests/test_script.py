@@ -299,6 +299,80 @@ class FindingSignals(unittest.TestCase):
         text = "Of course, the cache can be cold. See the [name](n.md) field, [add a user][1] or write YYYY-MM-DD."
         self.assertEqual(signals(text, "en"), {})
 
+    def test_artifacts_in_prose(self) -> None:
+        samples = {
+            "oaicite": ("citation", "oaicite"),
+            "[oaicite:1]": ("citation", "oaicite:1"),
+            "contentReference": ("citation", "contentReference"),
+            "`Header`oaicite:2": ("citation", "oaicite:2"),
+            "<thinking>": ("thinking", "<thinking>"),
+            "</thinking>": ("thinking", "</thinking>"),
+            "<antThinking>": ("thinking", "<antThinking>"),
+            "</antThinking>": ("thinking", "</antThinking>"),
+        }
+        for sample, (name, excerpt) in samples.items():
+            with self.subTest(sample=sample):
+                found = signals(f"Export the report.\n\n{sample}\n", "en")
+                self.assertEqual(set(found), {name})
+                self.assertEqual((found[name].kind, found[name].text, found[name].lines), ("artifact", excerpt, [3]))
+
+    def test_chatgpt_tracking_in_links(self) -> None:
+        samples = (
+            ("[Report](https://example.com/report?utm_source=chatgpt.com)", 2, "utm_source=chatgpt.com"),
+            ("[Report](\nhttps://example.com/report?utm_source=chatgpt.com\n)", 3, "utm_source=chatgpt.com"),
+            ("https://example.com/report?year=2025&UTM_Source=ChatGPT.Com&format=csv.", 2, "UTM_Source=ChatGPT.Com"),
+            ("[report]: https://example.com/report?utm_source=chatgpt.com#totals", 2, "utm_source=chatgpt.com"),
+            ('<a href="report?year=2025&amp;utm_source=chatgpt.com">Report</a>', 2, "utm_source=chatgpt.com"),
+        )
+        for sample, line, excerpt in samples:
+            with self.subTest(sample=sample):
+                found = signals(f"Read the report.\n{sample}\n", "en")
+                self.assertEqual(set(found), {"tracking"})
+                self.assertEqual((found["tracking"].text, found["tracking"].lines), (excerpt, [line]))
+
+    def test_other_urls_and_identifiers_are_silent(self) -> None:
+        samples = (
+            "https://example.com/?utm_source=chatgpt.company.com",
+            "https://example.com/?my_utm_source=chatgpt.com",
+            "https://example.com/#?utm_source=chatgpt.com",
+            "https://example.com/?next=?utm_source=chatgpt.com",
+            "https://example.com/utm_source=chatgpt.com",
+            "The contentReferenceId and oaicite_parser fields.",
+        )
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertEqual(signals(sample, "en"), {})
+
+    def test_invisible_artifacts(self) -> None:
+        for char in "\u200b\u200c\u200d\u2060\ufeff\ue200\ue201\ue202":
+            code_point = f"U+{ord(char):04X}"
+            with self.subTest(code_point=code_point):
+                found = signals(f"Export the report.\n\nThe to{char}tal is ready.", "en")
+                self.assertEqual(set(found), {"invisible"})
+                self.assertEqual((found["invisible"].text, found["invisible"].lines), (code_point, [3]))
+                self.assertEqual(
+                    found["invisible"].what,
+                    "private-use citation marker" if code_point.startswith("U+E") else "unexpected invisible character",
+                )
+
+    def test_leading_bom_and_emoji_joiners_are_silent(self) -> None:
+        self.assertEqual(signals("\ufeffTeam icons include 👨‍💻, 🧑‍🔧, 👩‍❤️‍👨, 🏴‍☠️ and 👩🏽‍🚒.", "en"), {})
+
+    def test_artifact_examples_in_code_and_comments_are_silent(self) -> None:
+        example = (
+            ":contentReference[oaicite:0]{index=0} <thinking></antThinking> "
+            "https://example.com/?utm_source=chatgpt.com \u200b\u200c\u200d\u2060\ufeff\ue200\ue201\ue202"
+        )
+        for sample in (
+            f"Example: `{example}`.",
+            "The query is `?utm_source=chatgpt.com`.",
+            f"```text\n{example}\n```",
+            f"Example:\n\n    {example}",
+            f"<!--\n{example}\n-->",
+        ):
+            with self.subTest(sample=sample):
+                self.assertEqual(signals(sample, "en"), {})
+
 
 class ComparingDocuments(unittest.TestCase):
     BEFORE = """
@@ -655,6 +729,34 @@ class CommandLine(unittest.TestCase):
         report = json.loads(out)
         self.assertEqual(code, 1)
         self.assertEqual((report[0]["language"], report[0]["signals"][0]["name"]), ("en", "placeholder"))
+
+    def test_check_reports_artifacts_without_editing(self) -> None:
+        citation = ":contentReference[oaicite:0]{index=0}"
+        contents = (
+            f"Export the headers. {citation}\n"
+            "<thinking>\n"
+            "[Report](https://example.com/report?utm_source=chatgpt.com)\n"
+            "The to\u200btal is ready.\n"
+        )
+        path = self.file("report.md", contents)
+        expected = [
+            ("citation", "AI citation fragment", citation, 1),
+            ("thinking", "stray thinking tag", "<thinking>", 2),
+            ("tracking", "ChatGPT tracking parameter", "utm_source=chatgpt.com", 3),
+            ("invisible", "unexpected invisible character", "U+200B", 4),
+        ]
+        code, out, err = self.run_command("check", path)
+        self.assertEqual((code, err), (1, ""))
+        for _, reason, excerpt, line in expected:
+            self.assertIn(f'{reason}: "{excerpt}" (line {line})', out)
+        code, out, err = self.run_command("check", "--json", path)
+        self.assertEqual((code, err), (1, ""))
+        found = json.loads(out)[0]["signals"]
+        self.assertEqual(
+            [(item["name"], item["what"], item["text"], item["lines"]) for item in found],
+            [(name, reason, excerpt, [line]) for name, reason, excerpt, line in expected],
+        )
+        self.assertEqual(Path(path).read_bytes(), contents.encode("utf-8"))
 
     def test_compare(self) -> None:
         before = self.file("before.md", "Limit to 40 na minutę.\n")
