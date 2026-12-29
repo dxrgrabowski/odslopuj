@@ -124,7 +124,9 @@ It compares numbers with their units, links, code and status lines, and it point
 
 The hook is off after installation. Enable it to give Claude the checker's findings after a successful `Write`, `Edit` or `MultiEdit` of a `.md` or `.markdown` file. The hook leaves the file as saved and lets Claude continue.
 
-Add this entry to `.claude/settings.json` for one project or `~/.claude/settings.json` for all your projects. Replace the script path with the absolute path to `post_write_hook.py` in your installed skill's `scripts` folder. If you already have hooks, add this entry to the existing `PostToolUse` array.
+If you installed the plugin, copy `skills/odslopuj/scripts/` to a folder outside Claude Code's plugin cache, such as `~/.claude/hooks/odslopuj/scripts/`. Keep `post_write_hook.py` and `odslopuj.py` together. Claude Code can delete old versions from its cache after a plugin update. Replace both copies when you want to use a newer checker.
+
+Add this entry to `.claude/settings.json` for one project or `~/.claude/settings.json` for all your projects. Use the absolute path to `post_write_hook.py` outside the plugin cache. If you already have hooks, add this entry to the existing `PostToolUse` array.
 
 ```json
 {
@@ -144,7 +146,7 @@ Add this entry to `.claude/settings.json` for one project or `~/.claude/settings
 }
 ```
 
-To disable the hook, remove its entry from `PostToolUse`.
+To disable the hook, remove its entry from `PostToolUse` in the same settings file. Remove the entry before you uninstall the plugin or delete the scripts folder.
 
 ## What it is not for
 

@@ -1,6 +1,7 @@
 """Exercise the hook as a command with Claude Code payloads and the real checker."""
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,9 +23,9 @@ class PostWriteHookTest(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
-    def run_hook(self, data: str) -> subprocess.CompletedProcess:
+    def run_hook(self, data: str, hook: Path = HOOK) -> subprocess.CompletedProcess:
         result = subprocess.run(
-            [sys.executable, str(HOOK)], input=data, capture_output=True, encoding="utf-8", timeout=10, check=False
+            [sys.executable, str(hook)], input=data, capture_output=True, encoding="utf-8", timeout=10, check=False
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
@@ -119,4 +120,14 @@ class PostWriteHookTest(unittest.TestCase):
         result = self.run_hook(json.dumps(self.payload(path)))
         self.assertEqual(result.stdout, "")
         self.assertIn("check exited with 2", result.stderr)
+        self.assertIn(str(path), result.stderr)
+
+    def test_checker_crash_only_writes_a_note_to_stderr(self) -> None:
+        hook = self.workdir / HOOK.name
+        shutil.copyfile(HOOK, hook)
+        self.write("odslopuj.py", 'raise RuntimeError("checker crashed")\n')
+        path = self.write("cabinet.md")
+        result = self.run_hook(json.dumps(self.payload(path)), hook=hook)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("check exited with 1", result.stderr)
         self.assertIn(str(path), result.stderr)

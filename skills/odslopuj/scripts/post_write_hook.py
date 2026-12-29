@@ -55,7 +55,7 @@ def main() -> None:
         print(f"odslopuj hook: could not check {str(path)!r}: {error.strerror}", file=sys.stderr)
         return
 
-    if result.returncode == 1:
+    if result.returncode == 1 and result.stdout.strip():
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": result.stdout}}))
     elif result.returncode != 0:
         print(f"odslopuj hook: check exited with {result.returncode} for {str(path)!r}", file=sys.stderr)
