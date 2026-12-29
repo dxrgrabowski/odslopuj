@@ -5,6 +5,7 @@ Notable changes, newest first. Versions follow [Semantic Versioning](https://sem
 ## Unreleased
 
 - `odslopuj.py compare` detects command changes after a stray backtick in an ordered list item, table row or heading.
+- `odslopuj.py compare` protects indented code blocks inside list items and blockquotes, including lines that start with `>`.
 
 ## 0.1.0
 

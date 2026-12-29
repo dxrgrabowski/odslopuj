@@ -41,6 +41,7 @@ THEMATIC_BREAK = re.compile(
 BLOCK_PREFIX = re.compile(r"(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)")
 LIST_MARKER = re.compile(r"(?:[-*+]|(?P<ordered>\d+[.)]))[ \t]+(?=\S)")
 ATX_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
+HTML_BLOCK = re.compile(r"<!--|</?(?:details|div|p|pre|summary|table)\b", re.IGNORECASE)
 TABLE_SEPARATOR = re.compile(r"^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$")
 INLINE_TOKEN = re.compile(r"`+|<!--|<pre\b[^<>]*>", re.IGNORECASE)
 PRE_OPEN = re.compile(r"<pre\b[^<>]*>", re.IGNORECASE)
@@ -499,6 +500,7 @@ def _paragraph_end(
             or list_boundary
             or _is_table_line(line)
             or _starts_table(lines, idx)
+            or HTML_BLOCK.match(line, body_start)
             or THEMATIC_BREAK.match(line)
         ):
             return offsets[idx] - 1

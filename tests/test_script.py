@@ -269,6 +269,17 @@ class ReadingMarkdown(unittest.TestCase):
         self.assertEqual(doc.code_spans, [odslopuj.Item("rm -rf /data", 3)])
         self.assertIn(("lost", "code", "rm -rf /data"), differences(before, before.replace("/data", "/")))
 
+    def test_html_block_after_list_closes_list_before_code(self) -> None:
+        for html_line in ("<!-- list ends -->", "<div>list ends</div>"):
+            with self.subTest(html_line=html_line):
+                before = f"- Stop the server.\n- Clear the disk:\n{html_line}\n\n    rm -rf /data"
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item("    rm -rf /data", 5)])
+                self.assertIn(
+                    ("lost", "code block", "    rm -rf /data"),
+                    differences(before, before.replace("/data", "/")),
+                )
+
     def test_continued_list_item_is_not_code(self) -> None:
         doc = document("1. Krok\n\n    Dalszy ciąg kroku.\n\n    - punkt\n")
         self.assertEqual(doc.code_blocks, [])
