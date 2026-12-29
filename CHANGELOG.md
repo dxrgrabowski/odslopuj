@@ -2,6 +2,10 @@
 
 Notable changes, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- Claude Code users can enable a hook that reports checker findings after saving a Markdown file.
+
 ## 0.1.0
 
 First release.
