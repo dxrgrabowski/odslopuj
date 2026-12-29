@@ -2,6 +2,10 @@
 
 Notable changes, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- `odslopuj.py compare` detects command changes after a stray backtick in an ordered list item, table row or heading.
+
 ## 0.1.0
 
 First release.

@@ -118,6 +118,53 @@ class ReadingMarkdown(unittest.TestCase):
                 found = differences(before, before.replace("/data", "/srv"))
                 self.assertIn(("lost", "code", "rm -rf /data"), found)
 
+    def test_unmatched_backticks_stop_at_ordered_items_table_rows_and_headings(self) -> None:
+        cases = (
+            ("1. Open.\n2. Press the ` key.\n3. Run `rm -rf /data` now.", 3),
+            ("2. Line one\n   line two with ` key.\n3. Run `rm -rf /data` now.", 3),
+            ("2) Line one\nline two with ` key.\n3) Run `rm -rf /data` now.", 3),
+            ("Key | Meaning\n--- | ---\n` | backtick key\n`rm -rf /data` | deletes", 4),
+            ("` | Meaning\n--- | ---\n`rm -rf /data` | deletes", 3),
+            ("> Key | Meaning\n> --- | ---\n> ` | backtick key\n> `rm -rf /data` | deletes", 4),
+            ("Press the ` key.\nKey | `rm -rf /data`\n--- | ---\nKey | deletes", 2),
+            ("## The ` key\nRun `rm -rf /data` now.", 2),
+            ("> ## The ` key\n> Run `rm -rf /data` now.", 2),
+            ("> Press the ` key.\n> ## Run `rm -rf /data` now", 2),
+        )
+        for before, line in cases:
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                self.assertEqual(document(before).code_spans, [odslopuj.Item("rm -rf /data", line)])
+                self.assertEqual(document(after).code_spans, [odslopuj.Item("rm -rf /", line)])
+                found = differences(before, after)
+                self.assertIn(("lost", "code", "rm -rf /data"), found)
+
+    def test_wrapped_number_in_prose_does_not_start_ordered_list(self) -> None:
+        doc = document("Set `retry\n30. max` and use `next\n40. max`.")
+        self.assertEqual(doc.code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("next 40. max", 2)])
+        doc = document("Show the limit of\n30. max `retry\n40. max`.")
+        self.assertEqual(doc.code_spans, [odslopuj.Item("retry 40. max", 2)])
+
+    def test_table_header_and_rows_stay_at_the_same_quote_depth(self) -> None:
+        for text in (
+            "> Key | Meaning\n--- | ---\n> Run `make |\nbuild` now.",
+            "> Key | Meaning\n> --- | ---\nRun `make |\nbuild` now.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(document(text).code_spans, [odslopuj.Item("make | build", 3)])
+
+    def test_fenced_table_text_stays_in_code_block(self) -> None:
+        fence = "```text | Example\nKey | Meaning\n--- | ---\n` | backtick key\n`rm -rf /data` | deletes\n```"
+        before = f"Key | Meaning\n--- | ---\n{fence}\nRun `make |\nbuild` now."
+        doc = document(before)
+        self.assertEqual(doc.code_blocks, [odslopuj.Item(fence, 3)])
+        self.assertEqual(doc.code_spans, [odslopuj.Item("make | build", 9)])
+        changed_fence = fence.replace("/data", "/")
+        after = before.replace(fence, changed_fence)
+        found = differences(before, after)
+        self.assertIn(("lost", "code block", fence), found)
+        self.assertIn(("added", "code block", changed_fence), found)
+
     def test_code_blocks_in_lists_with_tildes_and_unclosed(self) -> None:
         doc = document(
             """
