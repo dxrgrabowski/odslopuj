@@ -41,12 +41,15 @@ THEMATIC_BREAK = re.compile(
 BLOCK_PREFIX = re.compile(r"(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)")
 LIST_MARKER = re.compile(r"(?:[-*+]|(?P<ordered>\d+[.)]))[ \t]+(?=\S)")
 ATX_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
-HTML_BLOCK = re.compile(
-    r"<(?:[?]|![A-Z]|!--|!\[CDATA\[|(?:pre|script|style|textarea)(?=[\s>]|$)"
-    r"|/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div"
+HTML_BLANK_END_BLOCK = re.compile(
+    r"</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div"
     r"|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link"
     r"|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th"
-    r"|thead|title|tr|track|ul)(?=\s|/?>|$))",
+    r"|thead|title|tr|track|ul)(?=\s|/?>|$)",
+    re.IGNORECASE,
+)
+HTML_BLOCK = re.compile(
+    rf"<(?:[?]|![A-Z]|!--|!\[CDATA\[|(?:pre|script|style|textarea)(?=[\s>]|$))|{HTML_BLANK_END_BLOCK.pattern}",
     re.IGNORECASE,
 )
 TABLE_SEPARATOR = re.compile(r"^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$")
@@ -178,6 +181,7 @@ class Document:
         no_tick_closer: dict[int, int] = {}
         cached_para_end = -1
         table_end = 0
+        html_end = 0
         line_idx = bisect_right(offsets, start_pos) - 1 if start_pos < n else line_count
         while line_idx < line_count:
             line_start = offsets[line_idx]
@@ -218,10 +222,19 @@ class Document:
                     line_idx = last_code
                     continue
                 if new_block:
-                    marker = LIST_MARKER.match(line, body_start)
+                    marker = LIST_MARKER.match(line, body_start) if line_idx >= html_end else None
                     if marker and not THEMATIC_BREAK.match(line):
                         width = len(line[: marker.end()].expandtabs(4)) - len(line[:body_start].expandtabs(4))
                         list_items.append(_ListItem(quote_depth, indent + width, bool(marker["ordered"])))
+                        html_start = marker.end()
+                    else:
+                        html_start = body_start
+                    if (
+                        line_idx >= html_end
+                        and HTML_BLANK_END_BLOCK.match(line, html_start)
+                        and _within_block_indent(quote_depth, indent, list_items)
+                    ):
+                        html_end = _html_block_end(lines, line_idx, quote_depth, list_items)
                 after_blank = False
                 fence_match = FENCE_OPEN.match(line)
                 if fence_match:
@@ -434,6 +447,16 @@ def _within_block_indent(quote_depth: int, indent: int, list_items: list[_ListIt
 
 def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
     return bool(ATX_HEADING.match(line, start)) and _within_block_indent(quote_depth, indent, list_items)
+
+
+def _html_block_end(lines: list[str], start_idx: int, quote_depth: int, list_items: list[_ListItem]) -> int:
+    """Return the first line index after a blank-line-terminated HTML block."""
+    min_indent = list_items[-1].content_indent if list_items and list_items[-1].quote_depth == quote_depth else 0
+    for idx in range(start_idx + 1, len(lines)):
+        depth, indent, body_start = _block_prefix(lines[idx])
+        if depth != quote_depth or not lines[idx][body_start:].strip() or indent < min_indent:
+            return idx
+    return len(lines)
 
 
 def _html_block_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:

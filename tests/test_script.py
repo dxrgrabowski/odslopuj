@@ -299,6 +299,20 @@ class ReadingMarkdown(unittest.TestCase):
                 self.assertEqual(document(before).code_spans, [odslopuj.Item(span, 1)])
                 self.assertIn(("lost", "code", span), differences(before, before.replace("/data", "/")))
 
+    def test_list_markers_inside_html_block_do_not_open_a_list(self) -> None:
+        for before, code_line in (
+            ("</details>\n2. Stop the server, then\nclear the disk:\n\n    rm -rf /data", 5),
+            ("</details>\n- Stop the server, then\nclear the disk:\n\n    rm -rf /data", 5),
+            ("<p>Keep the limit below\n30. Then clear the disk:</p>\n\n    rm -rf /data", 4),
+        ):
+            with self.subTest(before=before):
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item("    rm -rf /data", code_line)])
+                self.assertIn(
+                    ("lost", "code block", "    rm -rf /data"),
+                    differences(before, before.replace("/data", "/")),
+                )
+
     def test_continued_list_item_is_not_code(self) -> None:
         doc = document("1. Krok\n\n    Dalszy ciąg kroku.\n\n    - punkt\n")
         self.assertEqual(doc.code_blocks, [])
