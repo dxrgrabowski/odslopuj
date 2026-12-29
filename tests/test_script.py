@@ -232,6 +232,43 @@ class ReadingMarkdown(unittest.TestCase):
         self.assertEqual([item.text for item in doc.code_blocks], ["    rm -rf /var/data", "<pre>\na -> b\n</pre>"])
         self.assertNotIn("->", doc.prose)
 
+    def test_indented_console_prompt_is_code(self) -> None:
+        for before, code in (
+            ("Clear the disk:\n\n    > rm -rf /data\n    > exit\n\nDone.", "    > rm -rf /data\n    > exit"),
+            ("Clear the disk:\n\n\t> rm -rf /data\n\nDone.", "\t> rm -rf /data"),
+            ("> Clear:\n>\n>     > rm -rf /data\n>     > exit\n> > Backup", ">     > rm -rf /data\n>     > exit"),
+            ("1. Clear:\n\n       > rm -rf /data", "       > rm -rf /data"),
+            ("> 1. Clear:\n>\n>        > rm -rf /data", ">        > rm -rf /data"),
+        ):
+            with self.subTest(before=before):
+                self.assertEqual(document(before).code_blocks, [odslopuj.Item(code, 3)])
+                self.assertIn(("lost", "code block", code), differences(before, before.replace("/data", "/")))
+
+    def test_indented_code_starts_four_columns_into_list_content(self) -> None:
+        for marker, prose_indent, code_indent in (
+            ("1.", "\t", "\t\t"),
+            ("1.", "   ", "       "),
+            ("-", "\t", "\t\t"),
+            ("-", "  ", "      "),
+        ):
+            with self.subTest(marker=marker, code_indent=code_indent):
+                code = f"{code_indent}rm -rf /data\n{code_indent}> exit"
+                next_marker = "2." if marker == "1." else marker
+                before = (
+                    f"{marker} Stop.\n\n{prose_indent}Clear:\n\n{code}\n\n{prose_indent}Check.\n{next_marker} Start."
+                )
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item(code, 5)])
+                self.assertIn("Check.", doc.prose)
+                self.assertIn(("lost", "code block", code), differences(before, before.replace("/data", "/")))
+
+    def test_quote_at_list_content_column_is_a_blockquote(self) -> None:
+        before = "10. Step\n\n    > quoted note with `rm -rf /data`"
+        doc = document(before)
+        self.assertEqual(doc.code_blocks, [])
+        self.assertEqual(doc.code_spans, [odslopuj.Item("rm -rf /data", 3)])
+        self.assertIn(("lost", "code", "rm -rf /data"), differences(before, before.replace("/data", "/")))
+
     def test_continued_list_item_is_not_code(self) -> None:
         doc = document("1. Krok\n\n    Dalszy ciąg kroku.\n\n    - punkt\n")
         self.assertEqual(doc.code_blocks, [])

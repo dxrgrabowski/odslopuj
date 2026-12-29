@@ -182,16 +182,12 @@ class Document:
                 quote_depth, indent, body_start = _block_prefix(line)
                 while list_items and list_items[-1].quote_depth > quote_depth:
                     list_items.pop()
-                if list_items and list_items[0].quote_depth < quote_depth:
-                    quote_indents = _quote_indents(line[:body_start])
-                    for index, item in enumerate(list_items):
-                        if item.quote_depth == quote_depth:
-                            break
-                        if quote_indents[item.quote_depth] < item.content_indent:
-                            # The new quote is outside this item and any items nested under it.
-                            del list_items[index:]
-                            break
-                if not line[body_start:].strip():
+                code_prompt = None
+                if quote_depth and (after_blank or (list_items and list_items[0].quote_depth < quote_depth)):
+                    code_prompt = _scan_quote_prefix(list_items, _quote_indents(line[:body_start]), after_blank)
+                if code_prompt is not None:
+                    quote_depth, indent = code_prompt
+                elif not line[body_start:].strip():
                     after_blank = True
                     pos = line_end + 1
                     line_idx += 1
@@ -204,24 +200,10 @@ class Document:
                         and list_items[-1].content_indent > indent
                     ):
                         list_items.pop()
-                if after_blank and indent >= 4 and (not list_items or list_items[-1].quote_depth < quote_depth):
-                    first_line, last_code = line_idx + 1, line_idx + 1
-                    scan = line_idx + 1
-                    while scan < line_count:
-                        s_line = lines[scan]
-                        depth, code_indent, code_start = _block_prefix(s_line)
-                        if depth < quote_depth:
-                            break
-                        if depth > quote_depth:
-                            code_indent = _quote_indents(s_line[:code_start])[quote_depth]
-                        elif not s_line[code_start:].strip():
-                            scan += 1
-                            continue
-                        if code_indent < 4:
-                            break
-                        last_code = scan + 1
-                        scan += 1
-                    self._add_indented_code(first_line, last_code)
+                base = list_items[-1].content_indent if list_items and list_items[-1].quote_depth == quote_depth else 0
+                if after_blank and indent >= base + 4:
+                    last_code = _indented_code_end(lines, line_idx, quote_depth, base + 4, list_items)
+                    self._add_indented_code(line_idx + 1, last_code)
                     end_offset = offsets[last_code] - 1 if last_code < line_count else n
                     pos = end_offset + 1
                     after_blank = False
@@ -385,6 +367,54 @@ def _quote_indents(prefix: str) -> list[int]:
         indents.append(max(0, marker.start() - start))
         start = marker.end() + 1  # The marker can consume one column after it.
     return indents
+
+
+def _scan_quote_prefix(
+    list_items: list[_ListItem], quote_indents: list[int], after_blank: bool
+) -> Optional[tuple[int, int]]:
+    """Close outdented items and return the depth and column of a code prompt, if found."""
+    index = 0
+    for depth, indent in enumerate(quote_indents):
+        base = 0
+        while index < len(list_items) and list_items[index].quote_depth == depth:
+            item = list_items[index]
+            if item.content_indent > indent:
+                del list_items[index:]
+                break
+            base = item.content_indent
+            index += 1
+        if after_blank and indent >= base + 4:
+            del list_items[index:]
+            return depth, indent
+    return None
+
+
+def _indented_code_end(
+    lines: list[str], start: int, quote_depth: int, min_indent: int, list_items: list[_ListItem]
+) -> int:
+    """Return the exclusive end of the code block, excluding trailing blank lines."""
+    quote_bases = [0] * quote_depth
+    for item in list_items:
+        if item.quote_depth < quote_depth:
+            quote_bases[item.quote_depth] = item.content_indent
+    end = start + 1
+    for idx in range(end, len(lines)):
+        line = lines[idx]
+        depth, indent, body_start = _block_prefix(line)
+        if depth < quote_depth:
+            break
+        if depth:
+            quote_indents = _quote_indents(line[:body_start])
+            if any(not base <= column < base + 4 for base, column in zip(quote_bases, quote_indents)):
+                break
+            if depth > quote_depth:
+                indent = quote_indents[quote_depth]
+        if depth == quote_depth and not line[body_start:].strip():
+            continue
+        if indent < min_indent:
+            break
+        end = idx + 1
+    return end
 
 
 def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
