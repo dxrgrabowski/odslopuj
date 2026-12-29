@@ -270,7 +270,7 @@ class ReadingMarkdown(unittest.TestCase):
         self.assertIn(("lost", "code", "rm -rf /data"), differences(before, before.replace("/data", "/")))
 
     def test_html_block_after_list_closes_list_before_code(self) -> None:
-        for html_line in ("<!-- list ends -->", "<div>list ends</div>"):
+        for html_line in ("<!-- list ends -->", "<div>list ends</div>", "<hr>", "<section>"):
             with self.subTest(html_line=html_line):
                 before = f"- Stop the server.\n- Clear the disk:\n{html_line}\n\n    rm -rf /data"
                 doc = document(before)
@@ -279,6 +279,25 @@ class ReadingMarkdown(unittest.TestCase):
                     ("lost", "code block", "    rm -rf /data"),
                     differences(before, before.replace("/data", "/")),
                 )
+
+    def test_html_block_inside_list_item_stops_outdented_continuation(self) -> None:
+        for html_line in ("  <!-- needs root -->", "  <div>x</div>"):
+            with self.subTest(html_line=html_line):
+                before = f"- Stop the server.\n- Clear the disk:\n{html_line}\nThen run:\n\n    rm -rf /data"
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item("    rm -rf /data", 6)])
+                self.assertIn(
+                    ("lost", "code block", "    rm -rf /data"),
+                    differences(before, before.replace("/data", "/")),
+                )
+
+    def test_non_block_html_and_indented_tag_keep_inline_code_span(self) -> None:
+        for line in ("<table-name>", "</pre>", "<br>", "<span>", "    <p>"):
+            with self.subTest(line=line):
+                before = f"Restore one table with `pg_restore --table\n{line} --dbname /data` as root."
+                span = f"pg_restore --table {line.lstrip()} --dbname /data"
+                self.assertEqual(document(before).code_spans, [odslopuj.Item(span, 1)])
+                self.assertIn(("lost", "code", span), differences(before, before.replace("/data", "/")))
 
     def test_continued_list_item_is_not_code(self) -> None:
         doc = document("1. Krok\n\n    Dalszy ciąg kroku.\n\n    - punkt\n")

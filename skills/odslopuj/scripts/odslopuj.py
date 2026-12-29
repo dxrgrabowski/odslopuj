@@ -41,7 +41,14 @@ THEMATIC_BREAK = re.compile(
 BLOCK_PREFIX = re.compile(r"(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)")
 LIST_MARKER = re.compile(r"(?:[-*+]|(?P<ordered>\d+[.)]))[ \t]+(?=\S)")
 ATX_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
-HTML_BLOCK = re.compile(r"<!--|</?(?:details|div|p|pre|summary|table)\b", re.IGNORECASE)
+HTML_BLOCK = re.compile(
+    r"<(?:[?]|![A-Z]|!--|!\[CDATA\[|(?:pre|script|style|textarea)(?=[\s>]|$)"
+    r"|/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div"
+    r"|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link"
+    r"|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th"
+    r"|thead|title|tr|track|ul)(?=\s|/?>|$))",
+    re.IGNORECASE,
+)
 TABLE_SEPARATOR = re.compile(r"^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$")
 INLINE_TOKEN = re.compile(r"`+|<!--|<pre\b[^<>]*>", re.IGNORECASE)
 PRE_OPEN = re.compile(r"<pre\b[^<>]*>", re.IGNORECASE)
@@ -418,13 +425,19 @@ def _indented_code_end(
     return end
 
 
-def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
-    if not ATX_HEADING.match(line, start):
-        return False
+def _within_block_indent(quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
     for item in reversed(list_items):
         if item.quote_depth == quote_depth and item.content_indent <= indent:
             return indent - item.content_indent <= 3
     return indent <= 3
+
+
+def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
+    return bool(ATX_HEADING.match(line, start)) and _within_block_indent(quote_depth, indent, list_items)
+
+
+def _html_block_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
+    return bool(HTML_BLOCK.match(line, start)) and _within_block_indent(quote_depth, indent, list_items)
 
 
 def _is_table_line(line: str) -> bool:
@@ -482,6 +495,7 @@ def _paragraph_end(
         table_row
         or _is_table_line(first_line)
         or _heading_at(first_line, heading_start, quote_depth, indent, list_items)
+        or _html_block_at(first_line, heading_start, quote_depth, indent, list_items)
     ):
         return offsets[line_idx] + len(first_line)
     ordered_indents = {item.quote_depth: item.content_indent for item in list_items if item.ordered}
@@ -500,7 +514,7 @@ def _paragraph_end(
             or list_boundary
             or _is_table_line(line)
             or _starts_table(lines, idx)
-            or HTML_BLOCK.match(line, body_start)
+            or _html_block_at(line, body_start, depth, indent, list_items)
             or THEMATIC_BREAK.match(line)
         ):
             return offsets[idx] - 1
