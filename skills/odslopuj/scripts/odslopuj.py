@@ -182,6 +182,15 @@ class Document:
                 quote_depth, indent, body_start = _block_prefix(line)
                 while list_items and list_items[-1].quote_depth > quote_depth:
                     list_items.pop()
+                if list_items and list_items[0].quote_depth < quote_depth:
+                    quote_indents = _quote_indents(line[:body_start])
+                    for index, item in enumerate(list_items):
+                        if item.quote_depth == quote_depth:
+                            break
+                        if quote_indents[item.quote_depth] < item.content_indent:
+                            # The new quote is outside this item and any items nested under it.
+                            del list_items[index:]
+                            break
                 if not line[body_start:].strip():
                     after_blank = True
                     pos = line_end + 1
@@ -195,19 +204,23 @@ class Document:
                         and list_items[-1].content_indent > indent
                     ):
                         list_items.pop()
-                if after_blank and not list_items and quote_depth == 0 and indent >= 4:
+                if after_blank and indent >= 4 and (not list_items or list_items[-1].quote_depth < quote_depth):
                     first_line, last_code = line_idx + 1, line_idx + 1
                     scan = line_idx + 1
                     while scan < line_count:
                         s_line = lines[scan]
-                        if not s_line.strip():
+                        depth, code_indent, code_start = _block_prefix(s_line)
+                        if depth < quote_depth:
+                            break
+                        if depth > quote_depth:
+                            code_indent = _quote_indents(s_line[:code_start])[quote_depth]
+                        elif not s_line[code_start:].strip():
                             scan += 1
                             continue
-                        if s_line[:4].expandtabs(4).startswith("    "):
-                            last_code = scan + 1
-                            scan += 1
-                            continue
-                        break
+                        if code_indent < 4:
+                            break
+                        last_code = scan + 1
+                        scan += 1
                     self._add_indented_code(first_line, last_code)
                     end_offset = offsets[last_code] - 1 if last_code < line_count else n
                     pos = end_offset + 1
@@ -362,6 +375,16 @@ def _block_prefix(line: str) -> tuple[int, int, int]:
     # A quote marker can use one column of the following whitespace. Tabs advance to a four-column stop.
     indent = len(match[0].expandtabs(4)) - len(quote.expandtabs(4)) - bool(quote and match["indent"])
     return quote.count(">"), indent, match.end()
+
+
+def _quote_indents(prefix: str) -> list[int]:
+    """Return each quote marker's indentation within its parent quote."""
+    indents = []
+    start = 0
+    for marker in re.finditer(">", prefix.expandtabs(4)):
+        indents.append(max(0, marker.start() - start))
+        start = marker.end() + 1  # The marker can consume one column after it.
+    return indents
 
 
 def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:

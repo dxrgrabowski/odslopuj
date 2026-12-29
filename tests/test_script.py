@@ -237,6 +237,35 @@ class ReadingMarkdown(unittest.TestCase):
         self.assertEqual(doc.code_blocks, [])
         self.assertIn("Dalszy", doc.prose)
 
+    def test_blockquote_outside_list_allows_following_indented_code(self) -> None:
+        for before in (
+            "1. Stop the server.\n2. Clear the disk.\n\n> Back up first.\n\n    rm -rf /data",
+            "- Stop.\n\n> Back up.\n\n    rm -rf /data",
+            "- Stop.\n> Back up.\n\n    rm -rf /data",
+            "1. Step\n   > 1. More\n> Back up.\n\n    rm -rf /data",
+            "> 1. Step\n> > quote\n>\n>     rm -rf /data",
+            "> 1. Step\n>\t> quote\n>\n>     rm -rf /data",
+        ):
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                command_line = before.split("\n")[-1]
+                self.assertEqual(document(before).code_blocks, [odslopuj.Item(command_line, before.count("\n") + 1)])
+                self.assertIn(("lost", "code block", command_line), differences(before, after))
+
+    def test_blockquote_inside_list_keeps_outer_item_open(self) -> None:
+        for before in (
+            "1. Step\n   > note\n\n   Still item\n2. Run `rm -rf /data`",
+            "1. Step\n   > note\n\n    Still item with ` key.\n2. Run `rm -rf /data`",
+            "> 1. Step\n>    > inner quote\n>\n>     Still item with ` key.\n> 2. Run `rm -rf /data`",
+            "> 1. Step\n>\t > inner quote\n>\n>     Still item with ` key.\n> 2. Run `rm -rf /data`",
+        ):
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [])
+                self.assertEqual(doc.code_spans, [odslopuj.Item("rm -rf /data", before.count("\n") + 1)])
+                self.assertIn(("lost", "code", "rm -rf /data"), differences(before, after))
+
     def test_reference_links_and_footnotes(self) -> None:
         doc = document("Zob. [umowę][1] i pomiar[^1].\n\n[1]: https://example.com/u\n[^1]: Zmierzone na 40 hostach.\n")
         self.assertEqual([item.text for item in doc.links], ["https://example.com/u"])
