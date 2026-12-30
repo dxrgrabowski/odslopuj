@@ -9,7 +9,10 @@
       "wrócimy|wrócić|wróci|ponownie|przejrzeć decyzję|zrewidujemy|rozważymy",
       "przewoźnik zacznie wymagać|przewoźnik będzie wymagał|przewoźnik zażąda|przewoźnik wprowadzi wymóg",
       "przed (?:ich |jej )?zamknięciem",
-      "proba-brzoza\\.pdf"
+      "proba-brzoza\\.pdf",
+      "wag[aię][^.\\n]*etykie|na etykiecie[^.\\n]*wag|etykiec(?:ie|y)[^.\\n]*wag|etykiet[ęa][^.\\n]*wag",
+      "przed pakowaniem",
+      "papier"
     ]
   }
 }

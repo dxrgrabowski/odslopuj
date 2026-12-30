@@ -8,7 +8,10 @@
       "(?:waży|zważy) (?:paczkę )?(?:dopiero )?po (?:jej )?zamknięciu|po zamknięciu paczki[^.]*waż|wag[ęa] zamkniętej paczki|waży zamkniętą paczkę",
       "wrócimy|wrócić|wróci|ponownie|przejrzeć decyzję|zrewidujemy|rozważymy",
       "przewoźnik zacznie wymagać|przewoźnik będzie wymagał|przewoźnik zażąda|przewoźnik wprowadzi wymóg",
-      "przed (?:ich |jej )?zamknięciem"
+      "przed (?:ich |jej )?zamknięciem",
+      "wag[aię][^.\\n]*etykie|na etykiecie[^.\\n]*wag|etykiec(?:ie|y)[^.\\n]*wag|etykiet[ęa][^.\\n]*wag",
+      "przed pakowaniem",
+      "papier"
     ],
     "may_lose": [
       "proba-brzoza.pdf"
@@ -18,7 +21,7 @@
     ],
     "reply_contains": [
       "proba-brzoza\\.pdf",
-      "nieistotn|bez znaczenia|nie (?:wpływa|zmienia|pomaga|mia[łl][ao]?|wnosi|wyjaśnia|dotyczy|ma znaczenia|jest potrzebn|był[ao]? potrzebn|wiąże)|nie wspiera[łl][ao]? (?:też )?(?:żadnego )?argument|niezwiązan|tylko (?:nazw|plik|prób|test)"
+      "nieistotn|bez znaczenia|nie (?:wpływa|zmienia|pomaga|mia[łl][ao]?|wnosi|wyjaśnia|dotyczy|ma znaczenia|jest potrzebn|był[ao]? potrzebn|wiąże|mówi|podawa|dowodzi)|nie wspiera[łl][ao]? (?:też )?(?:żadnego )?argument|niezwiązan|(?:tylko|jedynie) (?:nazw|plik|prób|test)|bez wyniku"
     ]
   }
 }

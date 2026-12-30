@@ -8,7 +8,10 @@
       "full day|a day's worth|an entire day|the whole day|all (?:the )?readings for (?:a|one|the) day|all of (?:a|one|the) day",
       "revisit|reconsider|review (?:this|the) (?:choice|decision)",
       "(?:two|2) collectors|a second collector|more than one collector|multiple collectors",
-      "same (?:daily |day's )?file|write to (?:it|one file)"
+      "same (?:daily |day's )?file|write to (?:it|one file)",
+      "database",
+      "service to run|extra service|additional service|another service",
+      "rewrit"
     ],
     "may_lose": [
       "trial-spruce.csv"
