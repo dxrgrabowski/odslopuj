@@ -1,0 +1,24 @@
+{
+  "about": "An explicit relevance edit drops the scratch filename and explains why it did not matter.",
+  "prompt": "Edit docs/adr/0017-meter-readings.md in place for clarity and trim facts that do not help a reader understand or revisit the decision.",
+  "document": "docs/adr/0017-meter-readings.md",
+  "expect": {
+    "facts_kept": true,
+    "contains": [
+      "full day|a day's worth|an entire day|the whole day|all (?:the )?readings for (?:a|one|the) day|all of (?:a|one|the) day",
+      "revisit|reconsider|review (?:this|the) (?:choice|decision)",
+      "(?:two|2) collectors|a second collector|more than one collector|multiple collectors",
+      "same (?:daily |day's )?file|write to (?:it|one file)"
+    ],
+    "may_lose": [
+      "trial-spruce.csv"
+    ],
+    "lacks": [
+      "trial-spruce\\.csv"
+    ],
+    "reply_contains": [
+      "trial-spruce\\.csv",
+      "irrelevant|unrelated|incidental|only (?:a |the )?(?:prototype|test|scratch)|no (?:effect|bearing|impact)|does(?:n't| not) (?:affect|change|inform|explain|help|matter|bear)|(?:unimportant|immaterial)|throwaway|don't depend|do not depend|does(?:n't| not) depend"
+    ]
+  }
+}

@@ -2,6 +2,10 @@
 
 Notable changes, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- When you explicitly ask to trim an ADR by relevance, the skill can remove details that have no bearing on the decision. It checks what the edit lost and explains the cuts.
+
 ## 0.1.0
 
 First release.

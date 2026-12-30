@@ -28,6 +28,8 @@ Skill redaguje ADR-y, RFC, pliki README, runbooki, postmortemy, opisy pull reque
 
 Dobrego dokumentu skill nie rusza. Zostają też powody, ostrzeżenia i odrzucone opcje. Gdy model wypełnił dokument decyzjami, których nikt nie podjął, skill o nie pyta.
 
+Przy zwykłej redakcji skill zachowuje fakty. Jeśli chcesz usunąć informacje, które nie mają znaczenia dla decyzji, poproś o odchudzenie ADR-a według istotności. Skill sprawdzi, co ubyło, i wyjaśni, dlaczego te szczegóły można było pominąć.
+
 ## Czy to działa?
 
 Trzem agentom daliśmy pięć dokumentów, ze skillem i bez niego. Dokumenty napisały modele. Skrypt policzył liczby, linki, fragmenty kodu i statusy, które się zmieniły. Claude Opus 5.5 i GPT-6.3-Astra porównywały też parami wersje od dwóch pierwszych agentów, nie wiedząc, która powstała ze skillem.
@@ -74,6 +76,7 @@ Poproś własnymi słowami:
 Ten ADR brzmi jak z ChatGPT. Popraw docs/adr/0012-kolejka.md.
 Sprawdź docs/runbook.md pod kątem slopu, ale nic nie zmieniaj.
 Odchudź README.md, bo leje wodę.
+Odchudź docs/adr/0012-kolejka.md według istotności. Usuń fakty, które nie pomagają zrozumieć decyzji ani ocenić jej ponownie.
 ```
 
 Żeby agent sprzątał także własne dokumenty, dopisz do `AGENTS.md` albo `CLAUDE.md` w projekcie:
@@ -130,6 +133,8 @@ Skrypt porównuje liczby z jednostkami, linki, kod i statusy, a brakujące nazwy
 [CONTRIBUTING.md](CONTRIBUTING.md) mówi, co przyjmujemy i jak to sprawdzamy. Najbardziej pomoże zgłoszenie z tekstem, który skill zepsuł.
 
 ## Podziękowania
+
+Wskazówki dotyczące czytelności ADR-ów zaczerpnęliśmy ze skilla [ste-plain-writing](https://github.com/Ryuketsukami/ste-plain-writing).
 
 Uczyliśmy się na skillach [humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), [skill-deslop](https://github.com/stephenturner/skill-deslop), [deslop-text](https://github.com/adamdunkels/deslop-text) i [humanizer-pl](https://github.com/pielas-activy/humanizer-pl), ale cały tekst napisaliśmy sami. Licencja [de-slopify](https://github.com/Dicklesworthstone/agent_flywheel_clawdbot_skills_and_integrations) wyklucza firmy Anthropic i OpenAI, więc przeczytał go model Google i opisał pomysły własnymi słowami. Zmierzyliśmy sześć, zostały dwa.
 
