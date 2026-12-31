@@ -94,6 +94,7 @@ class Document:
     ``prose`` has the same length and the same line breaks as ``raw``. Code, link
     targets, comments and tags are blanked out, so an offset in ``prose`` is an
     offset in ``raw`` and a regular expression over ``prose`` sees only words.
+    ``_body_with_markup`` keeps links and tags visible for artifact checks.
     Only Markdown is understood. Other formats pass as prose.
     """
 
@@ -106,6 +107,8 @@ class Document:
     comments: list[Item] = field(default_factory=list)
     _line_starts: list[int] = field(default_factory=list)
     _code_span_bounds: list[tuple[int, int]] = field(default_factory=list)
+    _link_starts: list[int] = field(default_factory=list, init=False)
+    _body_with_markup: str = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.raw = self.raw.replace("\r\n", "\n").lstrip("\ufeff")
@@ -113,6 +116,9 @@ class Document:
         self._chars = list(self.raw)
         body_start = self._mask_front_matter()
         self._scan_blocks_and_inline(body_start)
+        self._body_with_markup = self._text()
+        for start, end in self._code_span_bounds:
+            self._blank(start, end, fill="x")  # still counts as one word in a sentence
         self._mask_links_and_html()
         self.prose = "".join(self._chars)
         del self._chars
@@ -285,7 +291,7 @@ class Document:
                         Item(" ".join(raw[token.end() : closer].split()), self.line_of(token.start()))
                     )
                     self._code_span_bounds.append((token.start(), closer + k))
-                    self._blank(token.start(), closer + k, fill="x")  # still counts as one word in a sentence
+                    self._blank(token.start(), closer + k)
                     pos = closer + k
                     if pos > line_end:
                         break
@@ -355,16 +361,22 @@ class Document:
                 self._add_link(match)
         for match in BARE_URL.finditer(self._text()):
             url = match.group(0).rstrip(".,;:!?)]*_")
-            self.links.append(Item(url, self.line_of(match.start())))
+            self._record_link(url, match.start())
             self._blank(match.start(), match.start() + len(url), fill="x")
         for match in HTML_TAG.finditer(self._text()):
             self._blank(*match.span())
 
     def _add_link(self, match: re.Match[str]) -> None:
-        target = match["target"].strip("<>")
+        raw_target = match["target"]
+        target = raw_target.strip("<>")
         if target:
-            self.links.append(Item(target, self.line_of(match.start())))
+            start = match.start("target") + len(raw_target) - len(raw_target.lstrip("<>"))
+            self._record_link(target, start)
         self._blank(*match.span())
+
+    def _record_link(self, target: str, start: int) -> None:
+        self.links.append(Item(target, self.line_of(start)))
+        self._link_starts.append(start)
 
 
 def _quote_depth(line: str) -> int:
@@ -750,6 +762,18 @@ RESIDUE: dict[str, re.Pattern[str]] = {
 
 RESIDUE_NAMES = {"placeholder": "not filled in", "chat": "left over from a chat"}
 
+CITATION = _any_case(
+    r"(?P<fragment>:?\bcontentReference\[oaicite:\d+\](?:\{index=\d+\})?)|:?\bcontentReference\b|\boaicite\b(?::\d+)?"
+)
+THINKING_TAG = _any_case(r"</?(?:ant)?thinking[ \t]*/?>")
+HTML_CODE_TAG = _any_case(r"<(?P<close>/)?code(?=[\s>])[^<>]*>")
+CHATGPT_TRACKING = re.compile(r"(?:^|&(?:amp;)?)(utm_source=chatgpt\.com)(?=&|$)", re.IGNORECASE)
+INVISIBLE_ARTIFACT = re.compile(r"[\u200b-\u200d\u2060\ufeff\ue200-\ue202]")
+# Emoji ZWJ sequences can join pictographs, dingbats and skin tone modifiers.
+EMOJI_SYMBOL = re.compile(r"[\u2194\u2195\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff]")
+# Arabic, Syriac, Thaana, Indic scripts, Myanmar and Khmer.
+JOINER_SCRIPT = re.compile(r"[\u0600-\u07bf\u0860-\u0dff\u1000-\u109f\u1780-\u17ff\ua9e0-\ua9ff\uaa60-\uaa7f]")
+
 
 @dataclass(frozen=True)
 class Signal:
@@ -768,6 +792,7 @@ class Signal:
 def find_signals(document: Document, language: str) -> list[Signal]:
     return [
         *_residue(document),
+        *_ai_artifacts(document),
         *_rates(document, language),
         *_lists(document),
         *_long_sentences(document, language),
@@ -784,6 +809,88 @@ def _residue(document: Document) -> Iterator[Signal]:
         for match in pattern.finditer(document.prose):
             found = " ".join(document.raw[match.start() : match.end()].split())
             yield Signal(name, "padding", RESIDUE_NAMES[name], [document.line_of(match.start())], text=found)
+
+
+def _ai_artifacts(document: Document) -> Iterator[Signal]:
+    # The prose mask hides tags and link targets that can contain artifacts.
+    body = _mask_html_code(document._body_with_markup)
+    for match in CITATION.finditer(body):
+        start = match.start()
+        if match["fragment"] or document.prose[start : match.end()] == match[0]:
+            yield Signal("citation", "artifact", "AI citation fragment", [document.line_of(start)], text=match[0])
+
+    for match in THINKING_TAG.finditer(body):
+        if not _is_escaped(body, match.start()):
+            yield Signal("thinking", "artifact", "stray thinking tag", [document.line_of(match.start())], text=match[0])
+
+    for link, start in zip(document.links, document._link_starts):
+        path, _, query = link.text.partition("#")[0].partition("?")
+        if match := CHATGPT_TRACKING.search(query):
+            offset = start + len(path) + 1 + match.start(1)
+            parameter = match[1]
+            if body[offset : offset + len(parameter)] == parameter:
+                yield Signal(
+                    "tracking", "artifact", "ChatGPT tracking parameter", [document.line_of(offset)], text=parameter
+                )
+
+    for match in INVISIBLE_ARTIFACT.finditer(body):
+        char, offset = match[0], match.start()
+        if char in "\u200c\u200d" and _joins_script(body, offset):
+            continue
+        if char == "\u200d" and _joins_emoji(body, offset):
+            continue
+        reason = "private-use citation marker" if "\ue200" <= char <= "\ue202" else "unexpected invisible character"
+        yield Signal("invisible", "artifact", reason, [document.line_of(offset)], text=f"U+{ord(char):04X}")
+
+
+def _mask_html_code(text: str) -> str:
+    """Blank complete HTML code elements for artifact checks while keeping offsets."""
+    parts = []
+    start = end = depth = 0
+    for tag in HTML_CODE_TAG.finditer(text):
+        if _is_escaped(text, tag.start()):
+            continue
+        if not tag["close"]:
+            if not depth:
+                start = tag.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if not depth:
+                parts.append(text[end:start])
+                end = tag.end()
+                parts.append(re.sub(r"[^\n]", " ", text[start:end]))
+    parts.append(text[end:])
+    return "".join(parts)
+
+
+def _is_escaped(text: str, offset: int) -> bool:
+    start = offset
+    while start and text[start - 1] == "\\":
+        start -= 1
+    return (offset - start) % 2 == 1
+
+
+def _joins_script(text: str, offset: int) -> bool:
+    if offset == 0 or offset + 1 == len(text):
+        return False
+    # An identifier continuation admits combining marks. Exclude numbers in these scripts.
+    return all(
+        JOINER_SCRIPT.fullmatch(char) and ("a" + char).isidentifier() and not char.isnumeric()
+        for char in (text[offset - 1], text[offset + 1])
+    )
+
+
+def _joins_emoji(text: str, offset: int) -> bool:
+    left = offset - 1
+    if left >= 0 and text[left] == "\ufe0f":
+        left -= 1
+    return bool(
+        left >= 0
+        and offset + 1 < len(text)
+        and EMOJI_SYMBOL.fullmatch(text[left])
+        and EMOJI_SYMBOL.fullmatch(text[offset + 1])
+    )
 
 
 def rate_offsets(document: Document, name: str, language: str, headings: Optional[set[int]] = None) -> list[int]:
