@@ -29,6 +29,8 @@ The skill edits decision records, RFCs, readmes, runbooks, postmortems, pull req
 
 A document that is fine stays as it is. Reasons, warnings and rejected options stay too. When a model has filled a document with decisions that nobody made, the skill asks you about them.
 
+Regular editing keeps the facts. To remove details that have no bearing on an architecture decision, ask the skill to trim the ADR by relevance. It checks what the edit lost and explains why each cut was safe.
+
 ## Does it work?
 
 We gave five documents to three agents, with the skill and without it. Models had written the documents. The script counted the numbers, links, pieces of code and status lines that changed. Claude Opus 5.5 and GPT-6.3-Astra also compared the edits of the first two agents in pairs, without knowing which one came from the skill.
@@ -75,6 +77,7 @@ Ask in your own words:
 This record sounds like ChatGPT. Fix docs/adr/0012-queue.md.
 Review docs/runbook.md for slop, but don't change it.
 Odchudź README.md, bo leje wodę.
+Trim docs/adr/0012-queue.md by relevance. Remove facts that don't help readers understand or revisit the decision.
 ```
 
 To have the agent clean up its own documents, add a line to the project's `AGENTS.md` or `CLAUDE.md`:
@@ -161,6 +164,8 @@ To disable the hook, remove its entry from `PostToolUse` in the same settings fi
 [CONTRIBUTING.md](CONTRIBUTING.md) says what gets in and how we check it. The most useful report is a text that the skill damaged.
 
 ## Credits
+
+The ADR readability advice draws on [ste-plain-writing](https://github.com/Ryuketsukami/ste-plain-writing).
 
 We learned from [humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), [skill-deslop](https://github.com/stephenturner/skill-deslop), [deslop-text](https://github.com/adamdunkels/deslop-text) and [humanizer-pl](https://github.com/pielas-activy/humanizer-pl), and wrote our own text. The license of [de-slopify](https://github.com/Dicklesworthstone/agent_flywheel_clawdbot_skills_and_integrations) shuts out Anthropic and OpenAI, so a Google model read it and described its ideas. We measured six and kept two.
 

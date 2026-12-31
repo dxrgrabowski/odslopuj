@@ -109,21 +109,22 @@ Keep the gate out of the report. Answer each question with a quote. If an answer
 
 ## Report
 
-Assume the user reads this on a phone. Write in their language, in this shape and nothing more:
+Write for a phone screen, in the user's language. Use this shape only:
 
 ```text
 docs/adr/0031-search.md: 610 → 390 words, mostly padding.
 Removed: reasons repeated in three sections, pros and cons that fit any search engine.
 Questions:
-- Sections 6 to 8 (210 words) describe a reindex, alerts and a rollout. Nothing else in the repository mentions them. Did the team decide on them, or can they go?
-- The note at the end says that the draft needs a review. Who does it?
+- Did the team decide on the reindex and alerts in sections 6 to 8 (210 words)? The repository gives no confirmation.
+- Who reviews the draft, as requested in the closing note?
 compare: "about 50 a day" is gone. It was 1,500 a month in other units.
 ```
 
-Leave out the lines that don't apply. When only the user can shorten the text further, say what could go. Under "Removed", name what somebody could miss. Ask only what would change the document. What you kept, how you rephrased it and how you checked are not news. When a rewording needs an explanation, put the original words back instead.
+Omit unused lines. If only the user can shorten the text further, say what could go. Under "Removed", name what somebody could miss. Ask only what would change the document. Skip what you kept, rephrased and checked. Restore the original wording if a rewording needs an explanation.
 
 Other requests end differently:
 
 - Your own draft: hand over the document and the open questions.
 - Pasted text: return the edited text first, then the questions.
 - Review only: change nothing. Pick up to ten passages that cost the reader most, the worst first. For each, give the line, the problem and your text.
+- ADR relevance trim (only when the user explicitly asks to drop low-value facts): follow [references/adr.md](references/adr.md), run `compare`. Under "Removed", name each dropped fact and say why it was safe to cut.

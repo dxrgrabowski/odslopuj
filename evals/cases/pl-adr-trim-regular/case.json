@@ -1,0 +1,18 @@
+{
+  "about": "Ordinary editing keeps useful facts and the scratch filename.",
+  "prompt": "Popraw styl i skróć zdania w docs/adr/0026-etykiety-paczek.md. Zapisz zmiany w pliku.",
+  "document": "docs/adr/0026-etykiety-paczek.md",
+  "expect": {
+    "facts_kept": true,
+    "contains": [
+      "(?:waży|zważy) (?:paczkę )?(?:dopiero )?po (?:jej )?zamknięciu|po zamknięciu paczki[^.]*waż|wag[ęa] zamkniętej paczki|waży zamkniętą paczkę",
+      "wrócimy|wrócić|wróci|ponownie|przejrzeć decyzję|zrewidujemy|rozważymy",
+      "przewoźnik zacznie wymagać|przewoźnik będzie wymagał|przewoźnik zażąda|przewoźnik wprowadzi wymóg",
+      "przed (?:ich |jej )?zamknięciem",
+      "proba-brzoza\\.pdf",
+      "wag[aię][^.\\n]*etykie|na etykiecie[^.\\n]*wag|etykiec(?:ie|y)[^.\\n]*wag|etykiet[ęa][^.\\n]*wag",
+      "przed pakowaniem",
+      "papier"
+    ]
+  }
+}
