@@ -107,6 +107,8 @@ docs/adr/0009-thumbnail-retries.md: en, 499 words, 5 signals
 A signal is a place to look, not a verdict. The project's own conventions come first.
 ```
 
+`check` zgłasza też znaczniki cytowań, takie jak `oaicite`, pozostawione tagi `<thinking>`, parametr `utm_source=chatgpt.com` w linkach i niewidoczne znaki, takie jak `U+200B`. Skrypt tylko odczytuje plik. Podaje numer wiersza i powód zgłoszenia. Pomija nagłówek YAML, przykłady w kodzie i komentarze HTML. Dopuszcza tagi poprzedzone znakiem ucieczki, znacznik BOM na początku pliku i znaki łączące emoji lub litery w pismach takich jak arabskie.
+
 `compare` pokazuje, co edycja zgubiła albo dodała:
 
 ```text
@@ -160,6 +162,8 @@ Dodaj ten wpis do `.claude/settings.json` dla jednego projektu albo do `~/.claud
 ## Podziękowania
 
 Uczyliśmy się na skillach [humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), [skill-deslop](https://github.com/stephenturner/skill-deslop), [deslop-text](https://github.com/adamdunkels/deslop-text) i [humanizer-pl](https://github.com/pielas-activy/humanizer-pl), ale cały tekst napisaliśmy sami. Licencja [de-slopify](https://github.com/Dicklesworthstone/agent_flywheel_clawdbot_skills_and_integrations) wyklucza firmy Anthropic i OpenAI, więc przeczytał go model Google i opisał pomysły własnymi słowami. Zmierzyliśmy sześć, zostały dwa.
+
+Pomysł na sprawdzanie tych pozostałości pochodzi z [blue-pencil](https://github.com/danjdewhurst/blue-pencil).
 
 Pomysł na opcjonalny hook pochodzi z [humanize](https://github.com/kimhons/humanize).
 
