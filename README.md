@@ -122,6 +122,34 @@ Read both texts at each LOOK line. The meaning may have changed.
 
 It compares numbers with their units, links, code and status lines, and it points out missing names, conditions, headings and comments. It can't tell when a sentence keeps its words and changes its meaning.
 
+## Optional Claude Code hook
+
+The hook is off after installation. Enable it to give Claude the checker's findings after a successful `Write`, `Edit` or `MultiEdit` of a `.md` or `.markdown` file. The hook leaves the file as saved and lets Claude continue.
+
+If you installed the plugin, copy `skills/odslopuj/scripts/` to a folder outside Claude Code's plugin cache, such as `~/.claude/hooks/odslopuj/scripts/`. Keep `post_write_hook.py` and `odslopuj.py` together. Claude Code can delete old versions from its cache after a plugin update. Replace both copies when you want to use a newer checker.
+
+Add this entry to `.claude/settings.json` for one project or `~/.claude/settings.json` for all your projects. Use the absolute path to `post_write_hook.py` outside the plugin cache. If you already have hooks, add this entry to the existing `PostToolUse` array.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"/absolute/path/to/odslopuj/scripts/post_write_hook.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+To disable the hook, remove its entry from `PostToolUse` in the same settings file. Remove the entry before you uninstall the plugin or delete the scripts folder.
+
 ## What it is not for
 
 - Getting past AI detectors. A signal says that a text is tiring, not who wrote it.
@@ -137,6 +165,8 @@ It compares numbers with their units, links, code and status lines, and it point
 We learned from [humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), [skill-deslop](https://github.com/stephenturner/skill-deslop), [deslop-text](https://github.com/adamdunkels/deslop-text) and [humanizer-pl](https://github.com/pielas-activy/humanizer-pl), and wrote our own text. The license of [de-slopify](https://github.com/Dicklesworthstone/agent_flywheel_clawdbot_skills_and_integrations) shuts out Anthropic and OpenAI, so a Google model read it and described its ideas. We measured six and kept two.
 
 The artifact checks draw on [blue-pencil](https://github.com/danjdewhurst/blue-pencil).
+
+The optional hook was inspired by [humanize](https://github.com/kimhons/humanize).
 
 ## License
 

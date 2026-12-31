@@ -121,6 +121,34 @@ Read both texts at each LOOK line. The meaning may have changed.
 
 Skrypt porównuje liczby z jednostkami, linki, kod i statusy, a brakujące nazwy, warunki, nagłówki i komentarze wypisuje do sprawdzenia. Nie zauważy zdania, w którym słowa zostały, a zmienił się sens.
 
+## Opcjonalny hook w Claude Code
+
+Po instalacji hook jest wyłączony. Włącz go, żeby Claude dostał wyniki sprawdzenia pliku `.md` lub `.markdown` po udanym zapisie przez `Write`, `Edit` albo `MultiEdit`. Hook zostawia zapisaną treść i pozwala Claude'owi pracować dalej.
+
+Jeśli używasz wtyczki, skopiuj `skills/odslopuj/scripts/` poza pamięć podręczną wtyczek Claude Code, na przykład do `~/.claude/hooks/odslopuj/scripts/`. Trzymaj `post_write_hook.py` i `odslopuj.py` w jednym katalogu. Po aktualizacji wtyczki Claude Code może usunąć stare wersje z pamięci podręcznej. Gdy zechcesz użyć nowszej wersji skryptu sprawdzającego, podmień oba pliki.
+
+Dodaj ten wpis do `.claude/settings.json` dla jednego projektu albo do `~/.claude/settings.json` dla wszystkich swoich projektów. Podstaw ścieżkę bezwzględną do pliku `post_write_hook.py` poza pamięcią podręczną wtyczek. Jeśli masz już hooki, dodaj ten wpis do istniejącej tablicy `PostToolUse`.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"/absolute/path/to/odslopuj/scripts/post_write_hook.py\""
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Żeby wyłączyć hook, usuń jego wpis z `PostToolUse` w tym samym pliku ustawień. Usuń wpis przed odinstalowaniem wtyczki lub skasowaniem katalogu ze skryptami.
+
 ## Do czego się nie nadaje
 
 - Do omijania detektorów AI. Sygnał mówi, że tekst męczy, a nie kto go napisał.
@@ -136,6 +164,8 @@ Skrypt porównuje liczby z jednostkami, linki, kod i statusy, a brakujące nazwy
 Uczyliśmy się na skillach [humanizer](https://github.com/blader/humanizer), [stop-slop](https://github.com/hardikpandya/stop-slop), [skill-deslop](https://github.com/stephenturner/skill-deslop), [deslop-text](https://github.com/adamdunkels/deslop-text) i [humanizer-pl](https://github.com/pielas-activy/humanizer-pl), ale cały tekst napisaliśmy sami. Licencja [de-slopify](https://github.com/Dicklesworthstone/agent_flywheel_clawdbot_skills_and_integrations) wyklucza firmy Anthropic i OpenAI, więc przeczytał go model Google i opisał pomysły własnymi słowami. Zmierzyliśmy sześć, zostały dwa.
 
 Pomysł na sprawdzanie tych pozostałości pochodzi z [blue-pencil](https://github.com/danjdewhurst/blue-pencil).
+
+Pomysł na opcjonalny hook pochodzi z [humanize](https://github.com/kimhons/humanize).
 
 ## Licencja
 
