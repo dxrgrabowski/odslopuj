@@ -70,7 +70,7 @@ class Skill(unittest.TestCase):
     def test_only_expected_files_ship(self) -> None:
         shipped = {str(p.relative_to(SKILL)) for p in SKILL.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
         references = {f"references/{name}.md" for name in ("adr", "en", "other-docs", "pl")}
-        self.assertEqual(shipped, {"SKILL.md", "scripts/odslopuj.py", *references})
+        self.assertEqual(shipped, {"SKILL.md", "scripts/odslopuj.py", "scripts/post_write_hook.py", *references})
 
     def test_script_uses_only_the_standard_library(self) -> None:
         allowed = {
@@ -82,17 +82,20 @@ class Skill(unittest.TestCase):
             "json",
             "pathlib",
             "re",
+            "subprocess",
             "sys",
             "typing",
         }
-        tree = ast.parse(read(SKILL / "scripts" / "odslopuj.py"))
-        imported: set[str] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported.add(node.module.split(".")[0])
-        self.assertLessEqual(imported, allowed)
+        for path in (SKILL / "scripts").rglob("*.py"):
+            with self.subTest(path.name):
+                tree = ast.parse(read(path))
+                imported: set[str] = set()
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        imported.update(alias.name.split(".")[0] for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        imported.add(node.module.split(".")[0])
+                self.assertLessEqual(imported, allowed)
 
 
 class Package(unittest.TestCase):
