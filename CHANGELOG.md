@@ -2,6 +2,10 @@
 
 Notable changes, newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- `odslopuj.py check` reports leftover citation tokens, thinking tags, ChatGPT tracking parameters and unexpected invisible characters with their line numbers.
+
 ## 0.1.0
 
 First release.
