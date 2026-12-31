@@ -38,7 +38,21 @@ FENCE_CLOSE = re.compile(r"^(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)(?P<fence>`
 THEMATIC_BREAK = re.compile(
     r"^[ \t>]*[ ]{0,3}(?:-[ \t]*){3,}$|^[ \t>]*[ ]{0,3}(?:\*[ \t]*){3,}$|^[ \t>]*[ ]{0,3}(?:_[ \t]*){3,}$"
 )
-PARAGRAPH_LIST = re.compile(r"^[ \t>]*(?:[-*+]|1[.)])[ \t]+\S")
+BLOCK_PREFIX = re.compile(r"(?P<quote>(?:[ \t]*>)*)(?P<indent>[ \t]*)")
+LIST_MARKER = re.compile(r"(?:[-*+]|(?P<ordered>\d+[.)]))[ \t]+(?=\S)")
+ATX_HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
+HTML_BLANK_END_BLOCK = re.compile(
+    r"</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div"
+    r"|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link"
+    r"|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th"
+    r"|thead|title|tr|track|ul)(?=\s|/?>|$)",
+    re.IGNORECASE,
+)
+HTML_BLOCK = re.compile(
+    rf"<(?:[?]|![A-Z]|!--|!\[CDATA\[|(?:pre|script|style|textarea)(?=[\s>]|$))|{HTML_BLANK_END_BLOCK.pattern}",
+    re.IGNORECASE,
+)
+TABLE_SEPARATOR = re.compile(r"^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$")
 INLINE_TOKEN = re.compile(r"`+|<!--|<pre\b[^<>]*>", re.IGNORECASE)
 PRE_OPEN = re.compile(r"<pre\b[^<>]*>", re.IGNORECASE)
 PRE_CLOSE = re.compile(r"</pre>", re.IGNORECASE)
@@ -64,6 +78,13 @@ class Item:
 
     text: str
     line: int
+
+
+@dataclass(frozen=True)
+class _ListItem:
+    quote_depth: int
+    content_indent: int
+    ordered: bool
 
 
 @dataclass
@@ -156,48 +177,71 @@ class Document:
     def _scan_blocks_and_inline(self, start_pos: int) -> None:
         """Scan blocks, comments, <pre> and inline code left to right so one construct can't open inside another."""
         raw, n = self.raw, len(self.raw)
-        lines = self._line_starts
+        lines = raw.split("\n")
+        offsets = self._line_starts
         line_count = len(lines)
         pos = start_pos
-        in_list, after_blank = False, True
+        list_items: list[_ListItem] = []
+        after_blank = True
         no_more_comments = no_more_pre = False
         no_tick_closer: dict[int, int] = {}
         cached_para_end = -1
-        line_idx = bisect_right(lines, start_pos) - 1 if start_pos < n else line_count
+        table_end = 0
+        html_end = 0
+        line_idx = bisect_right(offsets, start_pos) - 1 if start_pos < n else line_count
         while line_idx < line_count:
-            line_start = lines[line_idx]
-            line_end = lines[line_idx + 1] - 1 if line_idx + 1 < line_count else n
+            line_start = offsets[line_idx]
+            line = lines[line_idx]
+            line_end = line_start + len(line)
             if pos > line_end:
                 line_idx += 1
                 continue
-            line = raw[line_start:line_end]
             if pos == line_start:
-                if not line.strip():
+                quote_depth, indent, body_start = _block_prefix(line)
+                while list_items and list_items[-1].quote_depth > quote_depth:
+                    list_items.pop()
+                code_prompt = None
+                if quote_depth and (after_blank or (list_items and list_items[0].quote_depth < quote_depth)):
+                    code_prompt = _scan_quote_prefix(list_items, _quote_indents(line[:body_start]), after_blank)
+                if code_prompt is not None:
+                    quote_depth, indent = code_prompt
+                elif not line[body_start:].strip():
                     after_blank = True
                     pos = line_end + 1
                     line_idx += 1
                     continue
-                if after_blank and not in_list and line.startswith(("    ", "\t")):
-                    first_line, last_code = line_idx + 1, line_idx + 1
-                    scan = line_idx + 1
-                    while scan < line_count:
-                        s_start = lines[scan]
-                        s_end = lines[scan + 1] - 1 if scan + 1 < line_count else n
-                        s_line = raw[s_start:s_end]
-                        if not s_line.strip():
-                            scan += 1
-                            continue
-                        if s_line.startswith(("    ", "\t")):
-                            last_code = scan + 1
-                            scan += 1
-                            continue
-                        break
-                    self._add_indented_code(first_line, last_code)
-                    end_offset = lines[last_code] - 1 if last_code < line_count else n
+                new_block = pos > cached_para_end
+                if after_blank or new_block:
+                    while (
+                        list_items
+                        and list_items[-1].quote_depth == quote_depth
+                        and list_items[-1].content_indent > indent
+                    ):
+                        list_items.pop()
+                base = list_items[-1].content_indent if list_items and list_items[-1].quote_depth == quote_depth else 0
+                if after_blank and indent >= base + 4:
+                    last_code = _indented_code_end(lines, line_idx, quote_depth, base + 4, list_items)
+                    self._add_indented_code(line_idx + 1, last_code)
+                    end_offset = offsets[last_code] - 1 if last_code < line_count else n
                     pos = end_offset + 1
-                    after_blank, in_list = False, False
+                    after_blank = False
                     line_idx = last_code
                     continue
+                if new_block:
+                    marker = LIST_MARKER.match(line, body_start) if line_idx >= html_end else None
+                    if marker and not THEMATIC_BREAK.match(line):
+                        width = len(line[: marker.end()].expandtabs(4)) - len(line[:body_start].expandtabs(4))
+                        list_items.append(_ListItem(quote_depth, indent + width, bool(marker["ordered"])))
+                        html_start = marker.end()
+                    else:
+                        html_start = body_start
+                    if (
+                        line_idx >= html_end
+                        and HTML_BLANK_END_BLOCK.match(line, html_start)
+                        and _within_block_indent(quote_depth, indent, list_items)
+                    ):
+                        html_end = _html_block_end(lines, line_idx, quote_depth, list_items)
+                after_blank = False
                 fence_match = FENCE_OPEN.match(line)
                 if fence_match:
                     first_line = line_idx + 1
@@ -207,9 +251,7 @@ class Document:
                     close_end = n
                     scan = line_idx + 1
                     while scan < line_count:
-                        s_start = lines[scan]
-                        s_end = lines[scan + 1] - 1 if scan + 1 < line_count else n
-                        cm = FENCE_CLOSE.match(raw[s_start:s_end])
+                        cm = FENCE_CLOSE.match(lines[scan])
                         if (
                             cm
                             and cm["quote"].count(">") == quote_depth
@@ -217,18 +259,18 @@ class Document:
                             and cm["fence"][0] == fence[0]
                             and len(cm["fence"]) >= len(fence)
                         ):
-                            close_end = s_end
+                            close_end = offsets[scan] + len(lines[scan])
                             scan += 1
                             break
                         scan += 1
                     self._add_code_block(first_line, close_end)
                     pos = close_end + 1
-                    after_blank = False
-                    in_list = bool(LIST_ITEM.match(line)) or (in_list and line.startswith(" "))
                     line_idx = scan
                     continue
-                in_list = bool(LIST_ITEM.match(line)) or (in_list and line.startswith(" "))
-                after_blank = False
+            if pos > cached_para_end:
+                if line_idx >= table_end and _starts_table(lines, line_idx):
+                    table_end = _table_end(lines, line_idx)
+                cached_para_end = _paragraph_end(lines, offsets, line_idx, list_items, line_idx < table_end)
             while pos < line_end:
                 token = INLINE_TOKEN.search(raw, pos, line_end)
                 if not token:
@@ -237,18 +279,12 @@ class Document:
                 text = token.group(0)
                 if text[0] == "`":
                     k = len(text)
-                    if _is_table_line(line):
-                        para_end = line_end
-                    else:
-                        if pos > cached_para_end:
-                            cached_para_end = _paragraph_end(raw, lines, line_idx, line_count, n)
-                        para_end = cached_para_end
-                    if no_tick_closer.get(k, -1) >= para_end:
+                    if no_tick_closer.get(k, -1) >= cached_para_end:
                         pos = token.end()
                         continue
-                    closer = _find_backticks(raw, token.end(), para_end, k)
+                    closer = _find_backticks(raw, token.end(), cached_para_end, k)
                     if closer == -1:
-                        no_tick_closer[k] = para_end
+                        no_tick_closer[k] = cached_para_end
                         pos = token.end()
                         continue
                     self.code_spans.append(
@@ -348,36 +384,176 @@ def _quote_depth(line: str) -> int:
     return match.group(0).count(">") if match else 0
 
 
+def _block_prefix(line: str) -> tuple[int, int, int]:
+    match = BLOCK_PREFIX.match(line)
+    quote = match["quote"]
+    # A quote marker can use one column of the following whitespace. Tabs advance to a four-column stop.
+    indent = len(match[0].expandtabs(4)) - len(quote.expandtabs(4)) - bool(quote and match["indent"])
+    return quote.count(">"), indent, match.end()
+
+
+def _quote_indents(prefix: str) -> list[int]:
+    """Return each quote marker's indentation within its parent quote."""
+    indents = []
+    start = 0
+    for marker in re.finditer(">", prefix.expandtabs(4)):
+        indents.append(max(0, marker.start() - start))
+        start = marker.end() + 1  # The marker can consume one column after it.
+    return indents
+
+
+def _scan_quote_prefix(
+    list_items: list[_ListItem], quote_indents: list[int], after_blank: bool
+) -> Optional[tuple[int, int]]:
+    """Close outdented items and return the depth and column of a code prompt, if found."""
+    index = 0
+    for depth, indent in enumerate(quote_indents):
+        base = 0
+        while index < len(list_items) and list_items[index].quote_depth == depth:
+            item = list_items[index]
+            if item.content_indent > indent:
+                del list_items[index:]
+                break
+            base = item.content_indent
+            index += 1
+        if after_blank and indent >= base + 4:
+            del list_items[index:]
+            return depth, indent
+    return None
+
+
+def _indented_code_end(
+    lines: list[str], start: int, quote_depth: int, min_indent: int, list_items: list[_ListItem]
+) -> int:
+    """Return the exclusive end of the code block, excluding trailing blank lines."""
+    quote_bases = [0] * quote_depth
+    for item in list_items:
+        if item.quote_depth < quote_depth:
+            quote_bases[item.quote_depth] = item.content_indent
+    end = start + 1
+    for idx in range(end, len(lines)):
+        line = lines[idx]
+        depth, indent, body_start = _block_prefix(line)
+        if depth < quote_depth:
+            break
+        if depth:
+            quote_indents = _quote_indents(line[:body_start])
+            if any(not base <= column < base + 4 for base, column in zip(quote_bases, quote_indents)):
+                break
+            if depth > quote_depth:
+                indent = quote_indents[quote_depth]
+        if depth == quote_depth and not line[body_start:].strip():
+            continue
+        if indent < min_indent:
+            break
+        end = idx + 1
+    return end
+
+
+def _within_block_indent(quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
+    for item in reversed(list_items):
+        if item.quote_depth == quote_depth and item.content_indent <= indent:
+            return indent - item.content_indent <= 3
+    return indent <= 3
+
+
+def _heading_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
+    return bool(ATX_HEADING.match(line, start)) and _within_block_indent(quote_depth, indent, list_items)
+
+
+def _html_block_end(lines: list[str], start_idx: int, quote_depth: int, list_items: list[_ListItem]) -> int:
+    """Return the first line index after a blank-line-terminated HTML block."""
+    min_indent = list_items[-1].content_indent if list_items and list_items[-1].quote_depth == quote_depth else 0
+    for idx in range(start_idx + 1, len(lines)):
+        depth, indent, body_start = _block_prefix(lines[idx])
+        if depth != quote_depth or not lines[idx][body_start:].strip() or indent < min_indent:
+            return idx
+    return len(lines)
+
+
+def _html_block_at(line: str, start: int, quote_depth: int, indent: int, list_items: list[_ListItem]) -> bool:
+    return bool(HTML_BLOCK.match(line, start)) and _within_block_indent(quote_depth, indent, list_items)
+
+
 def _is_table_line(line: str) -> bool:
+    if "|" not in line:
+        return False
     stripped = line.lstrip(" \t>").rstrip()
     return (stripped.startswith("|") and stripped.endswith("|") and len(stripped) > 1) or bool(
         TABLE_SEPARATOR.match(line)
     )
 
 
-def _paragraph_end(raw: str, lines: list[int], line_idx: int, line_count: int, n: int) -> int:
-    """Stop inline code span search at the end of the current paragraph, table row or before a block opener."""
-    start_line_end = lines[line_idx + 1] - 1 if line_idx + 1 < line_count else n
-    first_line = raw[lines[line_idx] : start_line_end]
-    # A code span inside a Markdown table row never crosses into the next row.
-    if _is_table_line(first_line):
-        return start_line_end
-    quote_depth = _quote_depth(first_line)
-    for idx in range(line_idx + 1, line_count):
-        s_start = lines[idx]
-        s_end = lines[idx + 1] - 1 if idx + 1 < line_count else n
-        s_line = raw[s_start:s_end]
+def _starts_table(lines: list[str], idx: int) -> bool:
+    header = lines[idx]
+    if "|" not in header or idx + 1 == len(lines):
+        return False
+    separator = lines[idx + 1]
+    if "|" not in separator or not TABLE_SEPARATOR.match(separator):
+        return False
+    depth, _, body_start = _block_prefix(header)
+    return (
+        depth == _quote_depth(separator) and not FENCE_OPEN.match(header) and not ATX_HEADING.match(header, body_start)
+    )
+
+
+def _table_end(lines: list[str], header_idx: int) -> int:
+    """Return the index of the first line after the table."""
+    quote_depth = _quote_depth(lines[header_idx])
+    idx = header_idx + 2
+    while idx < len(lines):
+        row = lines[idx]
+        if "|" not in row:
+            break
+        depth, _, body_start = _block_prefix(row)
         if (
-            not s_line.lstrip(" \t>").strip()
-            or _quote_depth(s_line) > quote_depth
-            or FENCE_OPEN.match(s_line)
-            or HEADING.match(s_line)
-            or PARAGRAPH_LIST.match(s_line)
-            or _is_table_line(s_line)
-            or THEMATIC_BREAK.match(s_line)
+            depth != quote_depth
+            or LIST_MARKER.match(row, body_start)
+            or ATX_HEADING.match(row, body_start)
+            or FENCE_OPEN.match(row)
+            or THEMATIC_BREAK.match(row)
         ):
-            return lines[idx] - 1
-    return n
+            break
+        idx += 1
+    return idx
+
+
+def _paragraph_end(
+    lines: list[str], offsets: list[int], line_idx: int, list_items: list[_ListItem], table_row: bool
+) -> int:
+    """Limit inline code spans to their paragraph, table row or heading."""
+    first_line = lines[line_idx]
+    quote_depth, indent, body_start = _block_prefix(first_line)
+    marker = LIST_MARKER.match(first_line, body_start)
+    heading_start = marker.end() if marker else body_start
+    if (
+        table_row
+        or _is_table_line(first_line)
+        or _heading_at(first_line, heading_start, quote_depth, indent, list_items)
+        or _html_block_at(first_line, heading_start, quote_depth, indent, list_items)
+    ):
+        return offsets[line_idx] + len(first_line)
+    ordered_indents = {item.quote_depth: item.content_indent for item in list_items if item.ordered}
+    for idx in range(line_idx + 1, len(lines)):
+        line = lines[idx]
+        depth, indent, body_start = _block_prefix(line)
+        marker = LIST_MARKER.match(line, body_start)
+        ordered = marker["ordered"] if marker else None
+        # A numbered marker can interrupt prose if it starts at 1 or moves out of an ordered item's content.
+        list_boundary = marker and (ordered in (None, "1.", "1)") or indent < ordered_indents.get(depth, 0))
+        if (
+            not line[body_start:].strip()
+            or depth > quote_depth
+            or FENCE_OPEN.match(line)
+            or _heading_at(line, body_start, depth, indent, list_items)
+            or list_boundary
+            or _is_table_line(line)
+            or _starts_table(lines, idx)
+            or _html_block_at(line, body_start, depth, indent, list_items)
+            or THEMATIC_BREAK.match(line)
+        ):
+            return offsets[idx] - 1
+    return offsets[-1] + len(lines[-1])
 
 
 def _find_backticks(text: str, start: int, end: int, count: int) -> int:
@@ -917,7 +1093,6 @@ REFERENCE = re.compile(
 
 # "| 1 | Stop the server |" may be the "1. Stop the server" of the other document.
 ROW_NUMBER = re.compile(r"^[ \t>]*\|[ \t*_]*(\d+)[ \t*_]*\|(?P<rest>[^|\n]*)", re.MULTILINE)
-TABLE_SEPARATOR = re.compile(r"^[ \t>]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$")
 ROW_NUMBER_HEADERS = frozenset({"", "#", "no", "no.", "nr", "lp", "lp.", "step", "krok", "item", "punkt", "id"})
 
 
@@ -1097,15 +1272,12 @@ def _data_table_lines(prose: str) -> set[int]:
     data_lines: set[int] = set()
     i = 0
     while i + 1 < len(lines):
-        if "|" in lines[i] and TABLE_SEPARATOR.match(lines[i + 1]):
+        if _starts_table(lines, i):
             cells = [cell.strip(" *_`").casefold() for cell in lines[i].strip().strip("|").split("|")]
-            is_data = bool(cells) and cells[0] not in ROW_NUMBER_HEADERS
-            j = i + 2
-            while j < len(lines) and "|" in lines[j] and lines[j].strip():
-                if is_data:
-                    data_lines.add(j + 1)
-                j += 1
-            i = j
+            end = _table_end(lines, i)
+            if cells[0] not in ROW_NUMBER_HEADERS:
+                data_lines.update(range(i + 3, end + 1))
+            i = end
         else:
             i += 1
     return data_lines

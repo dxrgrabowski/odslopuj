@@ -118,6 +118,81 @@ class ReadingMarkdown(unittest.TestCase):
                 found = differences(before, before.replace("/data", "/srv"))
                 self.assertIn(("lost", "code", "rm -rf /data"), found)
 
+    def test_unmatched_backticks_stop_at_ordered_items_table_rows_and_headings(self) -> None:
+        cases = (
+            ("1. Open.\n2. Press the ` key.\n3. Run `rm -rf /data` now.", 3),
+            ("2. Line one\n   line two with ` key.\n3. Run `rm -rf /data` now.", 3),
+            ("2) Line one\nline two with ` key.\n3) Run `rm -rf /data` now.", 3),
+            ("1. Open the editor.\n   - Press the ` key.\n2. Run `rm -rf /data` now.", 3),
+            ("1. Open.\n   - Type.\n\n   Press the ` key.\n2. Run `rm -rf /data` now.", 5),
+            ("> 1. Open.\n>\n>    Press the ` key.\n> 2. Run `rm -rf /data` now.", 4),
+            ("Key | Meaning\n--- | ---\n` | backtick key\n`rm -rf /data` | deletes", 4),
+            ("` | Meaning\n--- | ---\n`rm -rf /data` | deletes", 3),
+            ("> Key | Meaning\n> --- | ---\n> ` | backtick key\n> `rm -rf /data` | deletes", 4),
+            ("Press the ` key.\nKey | `rm -rf /data`\n--- | ---\nKey | deletes", 2),
+            ("## The ` key\nRun `rm -rf /data` now.", 2),
+            ("> ## The ` key\n> Run `rm -rf /data` now.", 2),
+            ("> Press the ` key.\n> ## Run `rm -rf /data` now", 2),
+            ("- ## The ` key\n  Run `rm -rf /data` now.", 2),
+            ("10. Open.\n\n    ## The ` key\n    Run `rm -rf /data` now.", 4),
+            ("10. Open.\n    ## The ` key\n    Run `rm -rf /data` now.", 3),
+        )
+        for before, line in cases:
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                self.assertEqual(document(before).code_spans, [odslopuj.Item("rm -rf /data", line)])
+                self.assertEqual(document(after).code_spans, [odslopuj.Item("rm -rf /", line)])
+                found = differences(before, after)
+                self.assertIn(("lost", "code", "rm -rf /data"), found)
+
+    def test_wrapped_number_in_prose_does_not_start_ordered_list(self) -> None:
+        doc = document("Set `retry\n30. max` and use `next\n40. max`.")
+        self.assertEqual(doc.code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("next 40. max", 2)])
+        doc = document("Show the limit of\n30. max `retry\n40. max`.")
+        self.assertEqual(doc.code_spans, [odslopuj.Item("retry 40. max", 2)])
+
+    def test_wrapped_number_inside_ordered_item_stays_in_code_span(self) -> None:
+        for before in (
+            "1. Set `retry\n   30. max` and use `rm -rf /data` now.",
+            "1.\tSet `retry\n\t30. max` and use `rm -rf /data` now.",
+        ):
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                self.assertEqual(
+                    document(before).code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("rm -rf /data", 2)]
+                )
+                self.assertEqual(
+                    document(after).code_spans, [odslopuj.Item("retry 30. max", 1), odslopuj.Item("rm -rf /", 2)]
+                )
+                self.assertIn(("lost", "code", "rm -rf /data"), differences(before, after))
+
+    def test_list_marker_with_pipe_ends_table(self) -> None:
+        before = "Key | M\n--- | ---\na | b\n- Run `x |\n  y` and `rm -rf /data` now."
+        after = before.replace("/data", "/")
+        self.assertEqual(document(before).code_spans, [odslopuj.Item("x | y", 4), odslopuj.Item("rm -rf /data", 5)])
+        self.assertEqual(document(after).code_spans, [odslopuj.Item("x | y", 4), odslopuj.Item("rm -rf /", 5)])
+        self.assertIn(("lost", "code", "rm -rf /data"), differences(before, after))
+
+    def test_table_header_and_rows_stay_at_the_same_quote_depth(self) -> None:
+        for text in (
+            "> Key | Meaning\n--- | ---\n> Run `make |\nbuild` now.",
+            "> Key | Meaning\n> --- | ---\nRun `make |\nbuild` now.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(document(text).code_spans, [odslopuj.Item("make | build", 3)])
+
+    def test_fenced_table_text_stays_in_code_block(self) -> None:
+        fence = "```text | Example\nKey | Meaning\n--- | ---\n` | backtick key\n`rm -rf /data` | deletes\n```"
+        before = f"Key | Meaning\n--- | ---\n{fence}\nRun `make |\nbuild` now."
+        doc = document(before)
+        self.assertEqual(doc.code_blocks, [odslopuj.Item(fence, 3)])
+        self.assertEqual(doc.code_spans, [odslopuj.Item("make | build", 9)])
+        changed_fence = fence.replace("/data", "/")
+        after = before.replace(fence, changed_fence)
+        found = differences(before, after)
+        self.assertIn(("lost", "code block", fence), found)
+        self.assertIn(("added", "code block", changed_fence), found)
+
     def test_code_blocks_in_lists_with_tildes_and_unclosed(self) -> None:
         doc = document(
             """
@@ -157,10 +232,120 @@ class ReadingMarkdown(unittest.TestCase):
         self.assertEqual([item.text for item in doc.code_blocks], ["    rm -rf /var/data", "<pre>\na -> b\n</pre>"])
         self.assertNotIn("->", doc.prose)
 
+    def test_indented_console_prompt_is_code(self) -> None:
+        for before, code in (
+            ("Clear the disk:\n\n    > rm -rf /data\n    > exit\n\nDone.", "    > rm -rf /data\n    > exit"),
+            ("Clear the disk:\n\n\t> rm -rf /data\n\nDone.", "\t> rm -rf /data"),
+            ("> Clear:\n>\n>     > rm -rf /data\n>     > exit\n> > Backup", ">     > rm -rf /data\n>     > exit"),
+            ("1. Clear:\n\n       > rm -rf /data", "       > rm -rf /data"),
+            ("> 1. Clear:\n>\n>        > rm -rf /data", ">        > rm -rf /data"),
+        ):
+            with self.subTest(before=before):
+                self.assertEqual(document(before).code_blocks, [odslopuj.Item(code, 3)])
+                self.assertIn(("lost", "code block", code), differences(before, before.replace("/data", "/")))
+
+    def test_indented_code_starts_four_columns_into_list_content(self) -> None:
+        for marker, prose_indent, code_indent in (
+            ("1.", "\t", "\t\t"),
+            ("1.", "   ", "       "),
+            ("-", "\t", "\t\t"),
+            ("-", "  ", "      "),
+        ):
+            with self.subTest(marker=marker, code_indent=code_indent):
+                code = f"{code_indent}rm -rf /data\n{code_indent}> exit"
+                next_marker = "2." if marker == "1." else marker
+                before = (
+                    f"{marker} Stop.\n\n{prose_indent}Clear:\n\n{code}\n\n{prose_indent}Check.\n{next_marker} Start."
+                )
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item(code, 5)])
+                self.assertIn("Check.", doc.prose)
+                self.assertIn(("lost", "code block", code), differences(before, before.replace("/data", "/")))
+
+    def test_quote_at_list_content_column_is_a_blockquote(self) -> None:
+        before = "10. Step\n\n    > quoted note with `rm -rf /data`"
+        doc = document(before)
+        self.assertEqual(doc.code_blocks, [])
+        self.assertEqual(doc.code_spans, [odslopuj.Item("rm -rf /data", 3)])
+        self.assertIn(("lost", "code", "rm -rf /data"), differences(before, before.replace("/data", "/")))
+
+    def test_html_block_after_list_closes_list_before_code(self) -> None:
+        for html_line in ("<!-- list ends -->", "<div>list ends</div>", "<hr>", "<section>"):
+            with self.subTest(html_line=html_line):
+                before = f"- Stop the server.\n- Clear the disk:\n{html_line}\n\n    rm -rf /data"
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item("    rm -rf /data", 5)])
+                self.assertIn(
+                    ("lost", "code block", "    rm -rf /data"),
+                    differences(before, before.replace("/data", "/")),
+                )
+
+    def test_html_block_inside_list_item_stops_outdented_continuation(self) -> None:
+        for html_line in ("  <!-- needs root -->", "  <div>x</div>"):
+            with self.subTest(html_line=html_line):
+                before = f"- Stop the server.\n- Clear the disk:\n{html_line}\nThen run:\n\n    rm -rf /data"
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item("    rm -rf /data", 6)])
+                self.assertIn(
+                    ("lost", "code block", "    rm -rf /data"),
+                    differences(before, before.replace("/data", "/")),
+                )
+
+    def test_non_block_html_and_indented_tag_keep_inline_code_span(self) -> None:
+        for line in ("<table-name>", "</pre>", "<br>", "<span>", "    <p>"):
+            with self.subTest(line=line):
+                before = f"Restore one table with `pg_restore --table\n{line} --dbname /data` as root."
+                span = f"pg_restore --table {line.lstrip()} --dbname /data"
+                self.assertEqual(document(before).code_spans, [odslopuj.Item(span, 1)])
+                self.assertIn(("lost", "code", span), differences(before, before.replace("/data", "/")))
+
+    def test_list_markers_inside_html_block_do_not_open_a_list(self) -> None:
+        for before, code_line in (
+            ("</details>\n2. Stop the server, then\nclear the disk:\n\n    rm -rf /data", 5),
+            ("</details>\n- Stop the server, then\nclear the disk:\n\n    rm -rf /data", 5),
+            ("<p>Keep the limit below\n30. Then clear the disk:</p>\n\n    rm -rf /data", 4),
+        ):
+            with self.subTest(before=before):
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [odslopuj.Item("    rm -rf /data", code_line)])
+                self.assertIn(
+                    ("lost", "code block", "    rm -rf /data"),
+                    differences(before, before.replace("/data", "/")),
+                )
+
     def test_continued_list_item_is_not_code(self) -> None:
         doc = document("1. Krok\n\n    Dalszy ciąg kroku.\n\n    - punkt\n")
         self.assertEqual(doc.code_blocks, [])
         self.assertIn("Dalszy", doc.prose)
+
+    def test_blockquote_outside_list_allows_following_indented_code(self) -> None:
+        for before in (
+            "1. Stop the server.\n2. Clear the disk.\n\n> Back up first.\n\n    rm -rf /data",
+            "- Stop.\n\n> Back up.\n\n    rm -rf /data",
+            "- Stop.\n> Back up.\n\n    rm -rf /data",
+            "1. Step\n   > 1. More\n> Back up.\n\n    rm -rf /data",
+            "> 1. Step\n> > quote\n>\n>     rm -rf /data",
+            "> 1. Step\n>\t> quote\n>\n>     rm -rf /data",
+        ):
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                command_line = before.split("\n")[-1]
+                self.assertEqual(document(before).code_blocks, [odslopuj.Item(command_line, before.count("\n") + 1)])
+                self.assertIn(("lost", "code block", command_line), differences(before, after))
+
+    def test_blockquote_inside_list_keeps_outer_item_open(self) -> None:
+        for before in (
+            "1. Step\n   > note\n\n   Still item\n2. Run `rm -rf /data`",
+            "1. Step\n   > note\n\n    Still item with ` key.\n2. Run `rm -rf /data`",
+            "> 1. Step\n>    > inner quote\n>\n>     Still item with ` key.\n> 2. Run `rm -rf /data`",
+            "> 1. Step\n>\t > inner quote\n>\n>     Still item with ` key.\n> 2. Run `rm -rf /data`",
+        ):
+            with self.subTest(before=before):
+                after = before.replace("/data", "/")
+                doc = document(before)
+                self.assertEqual(doc.code_blocks, [])
+                self.assertEqual(doc.code_spans, [odslopuj.Item("rm -rf /data", before.count("\n") + 1)])
+                self.assertIn(("lost", "code", "rm -rf /data"), differences(before, after))
 
     def test_reference_links_and_footnotes(self) -> None:
         doc = document("Zob. [umowę][1] i pomiar[^1].\n\n[1]: https://example.com/u\n[^1]: Zmierzone na 40 hostach.\n")
